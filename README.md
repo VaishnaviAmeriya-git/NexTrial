@@ -41,30 +41,46 @@ NexTrial/
 
 ---
 
-## 3. Quick Start (Docker Compose)
+## 3. Offline Exhibition Startup (Windows PowerShell)
 
-The entire application boots with Docker Compose in a single command:
+NexTrial supports **two zero-internet offline modes** on Windows (`http://localhost:3000`):
+1. **Docker Compose Mode** (automatic when Docker Desktop is running): orchestrates `mongo`, `ml`, `api`, and production `web` (Nginx), persisting database state to `.demo-data/mongo/`.
+2. **Native Windows Production Mode** (automatic fallback if Docker Desktop is unavailable, or explicit with `-Native`): runs embedded MongoDB (`server/src/dev-db.js` -> `.demo-data/mongo/`), FastAPI ML (`uvicorn`), Express API (`NODE_ENV=production`), and `scripts/web-server.js` serving built `client/dist/` on port `3000`.
 
-```bash
-# 1. Clone repository and enter directory
-cd NexTrial
+### Exhibition PowerShell Commands
+```powershell
+# 1. Start independent offline mode (localhost:3000; seeds only if DB is empty)
+.\scripts\start-demo.ps1
 
-# 2. Copy environment template
-cp .env.example .env
+# 2. Start LAN exhibition host mode (binds 0.0.0.0:3000 & prints host IPv4 URL)
+.\scripts\start-demo.ps1 -Lan
 
-# 3. Boot all 4 services (MongoDB, ML service, Express API, React Web)
-docker compose up --build
+# 3. Run full 12-point automated verification (including live SHAP & ML-down fallback)
+.\scripts\smoke-test.ps1
+
+# 4. Reset demo database deterministically from demo_cohort_v1.csv + live ML
+.\scripts\reset-demo.ps1
+
+# 5. Stop containers/processes cleanly while preserving .demo-data/
+.\scripts\stop-demo.ps1
+
+# 6. Export / import Docker images for offline multi-laptop transfer (Docker hosts)
+.\scripts\export-images.ps1
+.\scripts\import-images.ps1
+
+# 7. Secondary native offline bundle (Python wheels + built client/dist + artifacts)
+.\scripts\prepare-offline-bundle.ps1
 ```
 
+See [docs/DEMO_SETUP.md](docs/DEMO_SETUP.md) for prerequisite versions, Windows Firewall LAN rules, and troubleshooting, and [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) for the 5-minute presentation script.
+
 ### Service Endpoints
-| Service | Container Name | URL | Description |
+| Service | Container / Process | URL / Binding | Description |
 | :--- | :--- | :--- | :--- |
-| **Frontend Web** | `nextrial-web` | [http://localhost:3000](http://localhost:3000) | React SPA with GIGW-inspired UI |
-| **API Server** | `nextrial-api` | [http://localhost:5000/api/v1](http://localhost:5000/api/v1) | Express REST API |
-| **API Health** | `nextrial-api` | [http://localhost:5000/api/v1/health](http://localhost:5000/api/v1/health) | System health check |
-| **ML Microservice** | `nextrial-ml` | [http://localhost:8000](http://localhost:8000) | FastAPI risk inference engine |
-| **ML Health / Docs**| `nextrial-ml` | [http://localhost:8000/docs](http://localhost:8000/docs) | Swagger UI for ML service |
-| **Database** | `nextrial-mongo`| `localhost:27017` | MongoDB 7.0 database engine |
+| **Frontend Web (Entrypoint)** | `nextrial-web` | [http://localhost:3000](http://localhost:3000) | Built React SPA + `/api/v1` reverse proxy |
+| **API Health** | `nextrial-api` | [http://localhost:3000/api/v1/health](http://localhost:3000/api/v1/health) | Express REST API (proxied through port 3000) |
+| **ML Microservice** | `nextrial-ml` | Internal only (`8000`) | FastAPI Random Forest + SHAP risk engine |
+| **Database** | `nextrial-mongo` | Internal / `127.0.0.1:27017` | MongoDB 7.0 persisted under `.demo-data/mongo/` |
 
 ---
 

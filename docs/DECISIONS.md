@@ -114,3 +114,21 @@ Bands:
 - Wired `DashboardPage.jsx` from static placeholders to live `GET /api/v1/trials/analytics/dashboard`.
 - Updated `AdminPage.jsx` ML Model Card to read `model_version` and `headline_metrics` from `GET /api/v1/ml/model-info`.
 - Updated `PageFrame.jsx`, `TrialsListPage.jsx`, `TrialDetailPage.jsx`, `ParticipantDetailPage.jsx`, and `RiskCard.jsx` minimally for `pi`/`recruiter` menu/action visibility, HTTP `409` pre-Visit-3 notices, and `status: "unavailable"` fallback rendering.
+
+---
+
+## 7. Exhibition Production & Offline Deployment Decisions (Phase 6–7)
+
+### 7.1 Four Exhibition Production Fixes (Status Log)
+| # | Production Fix | Status | Technical Implementation Details |
+| :--- | :--- | :--- | :--- |
+| 1 | Replace hard-coded localhost URLs, ports & paths with env config | **Applied** | Changed `client/src/api/client.js` default `API_BASE_URL` to `/api/v1` (same-origin reverse proxy); added `HOST`, `BIND_HOST`, `WEB_PORT`, `API_PORT`, `MONGO_DATA_DIR`, `DEMO_COHORT_CSV_PATH`, `CORS_ORIGINS`, `LAN_MODE`, and `COOKIE_SECURE` across `.env.example`, `server/src/server.js`, `server/src/dev-db.js`, and `server/seed/seed.js`. |
+| 2 | Build frontend for production and serve built bundle (no Vite dev server) | **Applied** | `client/Dockerfile` passes `ARG VITE_API_URL=/api/v1` during `npm run build` for Nginx; native Windows deployment uses `scripts/web-server.js` (zero-dependency Node HTTP static server for `client/dist` + `/api/*` reverse proxy on port `3000`). |
+| 3 | Configurable CORS, ports, host binding & service URLs (including LAN mode) | **Applied** | `server/src/server.js` configures `app.set('trust proxy', 1)`, comma-separated `CORS_ORIGINS` plus RFC1918 LAN origin matching when `LAN_MODE=true`, `COOKIE_SECURE=false` over offline HTTP so refresh cookies work over LAN IPs, and Helmet HTTP CSP adjustment (no forced HTTPS upgrade). `docker-compose.yml` binds `web` via `${BIND_HOST:-127.0.0.1}:${WEB_PORT:-3000}:80`. |
+| 4 | Safe defaults, validation & secure secret handling | **Applied** | `scripts/start-demo.ps1` auto-creates `.env` from `.env.example` with cryptographic random `JWT_SECRET`, `JWT_REFRESH_SECRET`, and `ML_INTERNAL_KEY` if missing. `server/src/server.js` warns if default fallback secrets are left active in production. |
+
+### 7.2 Complete Offline Assets & Startup Seed Preservation
+- **Removed Google Fonts CDN**: Removed external `fonts.googleapis.com` / `fonts.gstatic.com` `<link>` tags and replaced `/vite.svg` favicon ref with an inline data-URI SVG inside `client/index.html` so the browser performs zero external network calls when Wi-Fi is off.
+- **Safe Startup Seeding (`--if-empty`)**: `server/seed/seed.js` accepts `--if-empty`, skipping wipe+reseed when users and trials already exist. `scripts/start-demo.ps1` invokes `--if-empty` so participant edits persist across restarts, while `scripts/reset-demo.ps1` runs full reset.
+- **Persistent `.demo-data/` Path**: Both `docker-compose.yml` (`./.demo-data/mongo:/data/db`) and native Windows `start-demo.ps1` (`MONGO_DATA_DIR=.demo-data\mongo`) store MongoDB files inside the project directory without user-specific absolute paths.
+- **Docker vs. Native Execution on Host Laptop**: Docker Desktop CLI is absent on this build machine (`docker` command not found), so Docker execution/image archive export (`nextrial-images.tar`) is prepared, script-validated, and documented as a host prerequisite blocker while full offline Windows deployment + LAN + smoke testing are executed and verified natively via `scripts/start-demo.ps1 -Native`.
