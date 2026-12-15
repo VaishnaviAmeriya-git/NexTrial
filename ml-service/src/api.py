@@ -10,19 +10,23 @@ NexTrial FastAPI ML Inference Service (Phase 3).
 
 from contextlib import asynccontextmanager
 import hashlib
+import io
 import json
 import logging
 import os
+import tempfile
 from typing import Any, Dict, List, Literal, Optional, Union
 
 import joblib
 import pandas as pd
 import yaml
-from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, model_validator
 
 from src.explain import RAW_FEATURES, build_explainers, explain_batch_predictions, explain_single_prediction
+from src.generate_dataset import load_config as load_generator_config, validate_dataset
+from src.train import train_pipeline
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("nextrial-ml-api")
@@ -396,3 +400,42 @@ def predict_batch(req: BatchPredictRequest):
             )
         )
     return responses
+
+
+@app.post("/train", dependencies=[Depends(verify_internal_key)])
+async def retrain_from_csv(file: UploadFile = File(...)):
+    """
+    Internal schema-validated retrain-from-CSV endpoint (Phase 7 optional).
+    Validates uploaded CSV columns, ranges, AE consistency, and compliance ceiling
+    before training and atomically reloading artifacts + SHA-256 checksum.
+    """
+    if not file.filename or not file.filename.lower().endswith(".csv"):
+        raise HTTPException(status_code=422, detail="Uploaded file must be a .csv file")
+
+    raw_bytes = await file.read()
+    try:
+        df = pd.read_csv(io.BytesIO(raw_bytes))
+        cfg = load_generator_config()
+        validate_dataset(df, cfg, check_prevalence=False)
+        if len(df) < 50:
+            raise AssertionError("At least 50 rows required for stratified 5-fold CV retraining")
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"CSV schema/validation failed: {exc}")
+
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".csv", mode="wb") as tf:
+            tf.write(raw_bytes)
+            tmp_path = tf.name
+        metrics = train_pipeline(data_path=tmp_path)
+        load_and_verify_artifacts()
+        return {
+            "status": "retrained",
+            "model_version": metrics["model_version"],
+            "n_rows": len(df),
+            "test_roc_auc": metrics["test_metrics"]["roc_auc"],
+            "synthetic_data": True,
+        }
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            os.remove(tmp_path)

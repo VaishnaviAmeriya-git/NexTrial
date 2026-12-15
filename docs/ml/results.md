@@ -72,3 +72,44 @@
 - [SHAP Summary Plot](figures/shap_summary.png)
 - [Risk Band Observed Dropout Rate](figures/risk_band_dropout_rate.png)
 - [Baseline Model Comparison](figures/baseline_comparison.png)
+
+## 8. Learning Curve (200 / 500 / 1,000 / 2,000 Training Rows)
+
+- [Learning Curve Figure](figures/learning_curve.png)
+
+| Training Rows | Train ROC-AUC | Validation ROC-AUC (N=600) | Validation PR-AUC | Validation Brier |
+| ---: | ---: | ---: | ---: | ---: |
+| 200 | 0.9242 | 0.7441 | 0.4598 | 0.1615 |
+| 500 | 0.9310 | 0.7550 | 0.5194 | 0.1565 |
+| 1000 | 0.9314 | 0.7550 | 0.5325 | 0.1558 |
+| 2000 | 0.9175 | 0.7604 | 0.5280 | 0.1536 |
+
+## 9. Distribution-Shift Robustness Check (synthetic shift test, not real validation)
+
+> **Disclaimer**: `synthetic shift test, not real validation` — 500 synthetic rows (`seed=43`), median travel distance shifted to `17.55 km`, observed dropout prevalence `30.80%`.
+
+- **ROC-AUC**: `0.7509` | **PR-AUC**: `0.5875` | **Brier Score**: `0.1781`
+
+| Band | Count | Dropouts | Observed Dropout Rate |
+| --- | ---: | ---: | ---: |
+| Low | 371 | 73 | 19.68% |
+| Medium | 74 | 45 | 60.81% |
+| High | 55 | 36 | 65.45% |
+
+## 10. Held-Out Test Performance by Gender and Age Group
+
+### By Gender
+
+| Gender | N | Dropouts | Observed Rate | Mean Pred Prob | ROC-AUC | PR-AUC | Brier |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| F | 194 | 46 | 23.71% | 21.25% | 0.8082 | 0.6300 | 0.1359 |
+| M | 198 | 52 | 26.26% | 27.80% | 0.7243 | 0.5864 | 0.1585 |
+| Other | 8 | 2 | 25.00% | 14.59% | 0.9167 | 0.8333 | 0.1679 |
+
+### By Age Group
+
+| Age Group | N | Dropouts | Observed Rate | Mean Pred Prob | ROC-AUC | PR-AUC | Brier |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 18-35 | 70 | 18 | 25.71% | 26.40% | 0.8323 | 0.7604 | 0.1274 |
+| 36-55 | 199 | 47 | 23.62% | 22.53% | 0.7588 | 0.5990 | 0.1429 |
+| 56-80 | 131 | 35 | 26.72% | 26.07% | 0.7461 | 0.5300 | 0.1659 |

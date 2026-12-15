@@ -226,5 +226,80 @@ def generate_markdown_docs(metrics_path: str = None, out_dir: str = None) -> Non
         ]
     )
 
+    # Optional Phase 7 sections (rendered if present in metrics.json)
+    if "learning_curve" in m:
+        res_lines.extend(
+            [
+                "## 8. Learning Curve (200 / 500 / 1,000 / 2,000 Training Rows)",
+                "",
+                "- [Learning Curve Figure](figures/learning_curve.png)",
+                "",
+                "| Training Rows | Train ROC-AUC | Validation ROC-AUC (N=600) | Validation PR-AUC | Validation Brier |",
+                "| ---: | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for row in m["learning_curve"]:
+            res_lines.append(
+                f"| {row['n_train_rows']} | {row['train_roc_auc']:.4f} | {row['val_roc_auc']:.4f} | {row['val_pr_auc']:.4f} | {row['val_brier']:.4f} |"
+            )
+        res_lines.append("")
+
+    if "distribution_shift_test" in m:
+        sh = m["distribution_shift_test"]
+        res_lines.extend(
+            [
+                f"## 9. Distribution-Shift Robustness Check ({sh['label']})",
+                "",
+                f"> **Disclaimer**: `{sh['label']}` — 500 synthetic rows (`seed={sh['seed']}`), median travel distance shifted to `{sh['median_distance_km']} km`, observed dropout prevalence `{sh['observed_prevalence']:.2%}`.",
+                "",
+                f"- **ROC-AUC**: `{sh['roc_auc']:.4f}` | **PR-AUC**: `{sh['pr_auc']:.4f}` | **Brier Score**: `{sh['brier_score']:.4f}`",
+                "",
+                "| Band | Count | Dropouts | Observed Dropout Rate |",
+                "| --- | ---: | ---: | ---: |",
+            ]
+        )
+        for bname in ["Low", "Medium", "High"]:
+            sb = sh["risk_bands"][bname]
+            res_lines.append(
+                f"| {bname} | {sb['count']} | {sb['dropouts']} | {sb['observed_dropout_rate']:.2%} |"
+            )
+        res_lines.append("")
+
+    if "subgroup_performance" in m:
+        sg = m["subgroup_performance"]
+        res_lines.extend(
+            [
+                "## 10. Held-Out Test Performance by Gender and Age Group",
+                "",
+                "### By Gender",
+                "",
+                "| Gender | N | Dropouts | Observed Rate | Mean Pred Prob | ROC-AUC | PR-AUC | Brier |",
+                "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for r in sg["by_gender"]:
+            roc_s = f"{r['roc_auc']:.4f}" if r["roc_auc"] is not None else "N/A (<2 classes)"
+            pr_s = f"{r['pr_auc']:.4f}" if r["pr_auc"] is not None else "N/A"
+            res_lines.append(
+                f"| {r['subgroup']} | {r['n']} | {r['dropouts']} | {r['observed_rate']:.2%} | {r['mean_predicted_prob']:.2%} | {roc_s} | {pr_s} | {r['brier_score']:.4f} |"
+            )
+
+        res_lines.extend(
+            [
+                "",
+                "### By Age Group",
+                "",
+                "| Age Group | N | Dropouts | Observed Rate | Mean Pred Prob | ROC-AUC | PR-AUC | Brier |",
+                "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for r in sg["by_age_group"]:
+            roc_s = f"{r['roc_auc']:.4f}" if r["roc_auc"] is not None else "N/A"
+            pr_s = f"{r['pr_auc']:.4f}" if r["pr_auc"] is not None else "N/A"
+            res_lines.append(
+                f"| {r['subgroup']} | {r['n']} | {r['dropouts']} | {r['observed_rate']:.2%} | {r['mean_predicted_prob']:.2%} | {roc_s} | {pr_s} | {r['brier_score']:.4f} |"
+            )
+        res_lines.append("")
+
     with open(os.path.join(out_dir, "results.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(res_lines))

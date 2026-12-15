@@ -203,3 +203,33 @@ def test_shared_feature_parity_fixture():
         assert body["participant_id"] == case["expectedFeatures"]["participant_id"]
         assert body["synthetic_data"] is True
         assert len(body["top_factors"]) == 3
+
+
+def test_phase7_artifacts_and_retrain_validation():
+    fig_path = os.path.normpath(os.path.join(ML_DIR, "..", "docs", "ml", "figures", "learning_curve.png"))
+    assert os.path.exists(fig_path), "learning_curve.png missing"
+
+    with open(os.path.join(ML_DIR, "artifacts", "metrics.json"), "r", encoding="utf-8") as f:
+        metrics = json.load(f)
+
+    assert len(metrics["learning_curve"]) == 4
+    assert [r["n_train_rows"] for r in metrics["learning_curve"]] == [200, 500, 1000, 2000]
+    assert metrics["distribution_shift_test"]["label"] == "synthetic shift test, not real validation"
+    assert len(metrics["subgroup_performance"]["by_gender"]) >= 2
+    assert len(metrics["subgroup_performance"]["by_age_group"]) == 3
+
+    load_and_verify_artifacts()
+    client = TestClient(app)
+    internal_key = get_expected_internal_key()
+
+    # Retrain endpoint must reject unauthenticated requests and malformed CSV schemas with 403/422
+    bad_csv = b"participant_id,age,gender\nSYN-1,40,M\n"
+    r_unauth = client.post("/train", files={"file": ("bad.csv", bad_csv, "text/csv")})
+    assert r_unauth.status_code == 403
+
+    r_bad = client.post(
+        "/train",
+        files={"file": ("bad.csv", bad_csv, "text/csv")},
+        headers={"X-Internal-Key": internal_key},
+    )
+    assert r_bad.status_code == 422

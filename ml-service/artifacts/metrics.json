@@ -264,5 +264,128 @@
     "negative_controls_near_zero": true,
     "summary": "Negative controls prakriti (-0.00419) and dosha (-0.00389) show near-zero permutation importance compared to causal clinical features (mean 0.02727)."
   },
-  "disclaimer": "Synthetic data only. Metrics reflect recoverability of a designed statistical signal, not real-world clinical accuracy. Decision support only."
+  "disclaimer": "Synthetic data only. Metrics reflect recoverability of a designed statistical signal, not real-world clinical accuracy. Decision support only.",
+  "learning_curve": [
+    {
+      "n_train_rows": 200,
+      "train_roc_auc": 0.9242,
+      "val_roc_auc": 0.7441,
+      "val_pr_auc": 0.4598,
+      "val_brier": 0.1615
+    },
+    {
+      "n_train_rows": 500,
+      "train_roc_auc": 0.931,
+      "val_roc_auc": 0.755,
+      "val_pr_auc": 0.5194,
+      "val_brier": 0.1565
+    },
+    {
+      "n_train_rows": 1000,
+      "train_roc_auc": 0.9314,
+      "val_roc_auc": 0.755,
+      "val_pr_auc": 0.5325,
+      "val_brier": 0.1558
+    },
+    {
+      "n_train_rows": 2000,
+      "train_roc_auc": 0.9175,
+      "val_roc_auc": 0.7604,
+      "val_pr_auc": 0.528,
+      "val_brier": 0.1536
+    }
+  ],
+  "distribution_shift_test": {
+    "label": "synthetic shift test, not real validation",
+    "seed": 43,
+    "n_rows": 500,
+    "median_distance_km": 17.55,
+    "observed_prevalence": 0.308,
+    "roc_auc": 0.7509,
+    "pr_auc": 0.5875,
+    "brier_score": 0.1781,
+    "risk_bands": {
+      "Low": {
+        "count": 371,
+        "dropouts": 73,
+        "observed_dropout_rate": 0.1968
+      },
+      "Medium": {
+        "count": 74,
+        "dropouts": 45,
+        "observed_dropout_rate": 0.6081
+      },
+      "High": {
+        "count": 55,
+        "dropouts": 36,
+        "observed_dropout_rate": 0.6545
+      }
+    }
+  },
+  "subgroup_performance": {
+    "by_gender": [
+      {
+        "subgroup": "F",
+        "n": 194,
+        "dropouts": 46,
+        "observed_rate": 0.2371,
+        "mean_predicted_prob": 0.2125,
+        "roc_auc": 0.8082,
+        "pr_auc": 0.63,
+        "brier_score": 0.1359
+      },
+      {
+        "subgroup": "M",
+        "n": 198,
+        "dropouts": 52,
+        "observed_rate": 0.2626,
+        "mean_predicted_prob": 0.278,
+        "roc_auc": 0.7243,
+        "pr_auc": 0.5864,
+        "brier_score": 0.1585
+      },
+      {
+        "subgroup": "Other",
+        "n": 8,
+        "dropouts": 2,
+        "observed_rate": 0.25,
+        "mean_predicted_prob": 0.1459,
+        "roc_auc": 0.9167,
+        "pr_auc": 0.8333,
+        "brier_score": 0.1679
+      }
+    ],
+    "by_age_group": [
+      {
+        "subgroup": "18-35",
+        "n": 70,
+        "dropouts": 18,
+        "observed_rate": 0.2571,
+        "mean_predicted_prob": 0.264,
+        "roc_auc": 0.8323,
+        "pr_auc": 0.7604,
+        "brier_score": 0.1274
+      },
+      {
+        "subgroup": "36-55",
+        "n": 199,
+        "dropouts": 47,
+        "observed_rate": 0.2362,
+        "mean_predicted_prob": 0.2253,
+        "roc_auc": 0.7588,
+        "pr_auc": 0.599,
+        "brier_score": 0.1429
+      },
+      {
+        "subgroup": "56-80",
+        "n": 131,
+        "dropouts": 35,
+        "observed_rate": 0.2672,
+        "mean_predicted_prob": 0.2607,
+        "roc_auc": 0.7461,
+        "pr_auc": 0.53,
+        "brier_score": 0.1659
+      }
+    ]
+  }
 }
