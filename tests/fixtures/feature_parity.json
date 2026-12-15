@@ -1,0 +1,107 @@
+{
+  "description": "Shared golden-file feature parity fixtures verifying Express feature extractor matches Python ML training/serving schema (cutoff strictly Visit 3 of 8).",
+  "cases": [
+    {
+      "name": "low_risk_perfect_attendance_no_ae",
+      "participant": {
+        "subjectId": "NT01-0001",
+        "age": 46,
+        "sex": "Female",
+        "distanceKm": 4.2,
+        "ayurveda": {
+          "prakriti": "pitta-kapha",
+          "doshaImbalance": ["Pitta Vriddhi"]
+        }
+      },
+      "visits": [
+        { "visitNo": 1, "status": "Completed", "scheduledDate": "2026-01-01T00:00:00.000Z", "actualDate": "2026-01-01T00:00:00.000Z" },
+        { "visitNo": 2, "status": "Completed", "scheduledDate": "2026-01-15T00:00:00.000Z", "actualDate": "2026-01-15T00:00:00.000Z" },
+        { "visitNo": 3, "status": "Completed", "scheduledDate": "2026-01-29T00:00:00.000Z", "actualDate": "2026-01-29T00:00:00.000Z" },
+        { "visitNo": 4, "status": "Missed", "scheduledDate": "2026-02-12T00:00:00.000Z" }
+      ],
+      "adverseEvents": [
+        { "onsetDate": "2026-02-20T00:00:00.000Z", "severity": "Severe" }
+      ],
+      "expectedFeatures": {
+        "participant_id": "NT01-0001",
+        "age": 46,
+        "gender": "F",
+        "distance_km": 4.2,
+        "prakriti": "Pitta-Kapha",
+        "dosha": "Pitta",
+        "missed_visits": 0,
+        "visit_compliance_pct": 100.0,
+        "ae_count": 0,
+        "ae_max_severity": 0
+      }
+    },
+    {
+      "name": "high_risk_distant_missed_and_severe_early_ae",
+      "participant": {
+        "subjectId": "NT02-0088",
+        "age": 72,
+        "sex": "Male",
+        "distanceKm": 310.0,
+        "ayurveda": {
+          "prakriti": "vata",
+          "doshaImbalance": ["Kapha Vriddhi"]
+        }
+      },
+      "visits": [
+        { "visitNo": 1, "status": "Out-of-window", "scheduledDate": "2026-01-01T00:00:00.000Z", "actualDate": "2026-01-06T00:00:00.000Z" },
+        { "visitNo": 2, "status": "Missed", "scheduledDate": "2026-01-15T00:00:00.000Z" },
+        { "visitNo": 3, "status": "Missed", "scheduledDate": "2026-01-29T00:00:00.000Z", "windowEnd": "2026-02-01T00:00:00.000Z" }
+      ],
+      "adverseEvents": [
+        { "onsetDate": "2026-01-10T00:00:00.000Z", "severity": "Mild" },
+        { "onsetDate": "2026-01-25T00:00:00.000Z", "severity": "Severe" },
+        { "onsetDate": "2026-02-15T00:00:00.000Z", "severity": "Moderate" }
+      ],
+      "expectedFeatures": {
+        "participant_id": "NT02-0088",
+        "age": 72,
+        "gender": "M",
+        "distance_km": 250.0,
+        "prakriti": "Vata",
+        "dosha": "Kapha",
+        "missed_visits": 2,
+        "visit_compliance_pct": 23.3,
+        "ae_count": 2,
+        "ae_max_severity": 3
+      }
+    },
+    {
+      "name": "other_gender_sama_prakriti_min_distance",
+      "participant": {
+        "subjectId": "NT03-0015",
+        "age": 24,
+        "sex": "Other",
+        "distanceKm": 0.1,
+        "ayurveda": {
+          "prakriti": "sama",
+          "doshaImbalance": []
+        }
+      },
+      "visits": [
+        { "visitNo": 1, "status": "Completed", "scheduledDate": "2026-01-01T00:00:00.000Z", "actualDate": "2026-01-01T00:00:00.000Z" },
+        { "visitNo": 2, "status": "Missed", "scheduledDate": "2026-01-15T00:00:00.000Z" },
+        { "visitNo": 3, "status": "Completed", "scheduledDate": "2026-01-29T00:00:00.000Z", "actualDate": "2026-01-29T00:00:00.000Z" }
+      ],
+      "adverseEvents": [
+        { "onsetDate": "2026-01-18T00:00:00.000Z", "severity": "Moderate" }
+      ],
+      "expectedFeatures": {
+        "participant_id": "NT03-0015",
+        "age": 24,
+        "gender": "Other",
+        "distance_km": 0.5,
+        "prakriti": "Sama",
+        "dosha": "Vata",
+        "missed_visits": 1,
+        "visit_compliance_pct": 66.6,
+        "ae_count": 1,
+        "ae_max_severity": 2
+      }
+    }
+  ]
+}

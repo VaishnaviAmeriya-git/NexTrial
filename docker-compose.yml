@@ -26,10 +26,11 @@ services:
       dockerfile: Dockerfile
     container_name: nextrial-ml
     restart: unless-stopped
-    ports:
-      - "8000:8000"
+    expose:
+      - "8000"
     environment:
       - PORT=8000
+      - ML_INTERNAL_KEY=${ML_INTERNAL_KEY:-nextrial-internal-ml-dev-key-change-me}
     volumes:
       - ./ml-service/artifacts:/app/artifacts
     networks:
@@ -54,9 +55,10 @@ services:
       - NODE_ENV=development
       - MONGO_URI=mongodb://mongo:27017/nextrial
       - ML_SERVICE_URL=http://ml:8000
+      - ML_INTERNAL_KEY=${ML_INTERNAL_KEY:-nextrial-internal-ml-dev-key-change-me}
       - CLIENT_URL=http://localhost:3000
-      - JWT_SECRET=super_secret_jwt_key_replace_in_production_32chars!
-      - JWT_REFRESH_SECRET=super_secret_refresh_key_replace_in_production_64chars!
+      - JWT_SECRET=${JWT_SECRET:-super_secret_jwt_key_replace_in_production_32chars!}
+      - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET:-super_secret_refresh_key_replace_in_production_64chars!}
     depends_on:
       mongo:
         condition: service_healthy
