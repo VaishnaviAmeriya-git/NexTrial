@@ -174,7 +174,7 @@ export default function App() {
             <Route
               path="/exports"
               element={
-                <ProtectedRoute allowedRoles={['admin', 'coordinator', 'investigator', 'dsmb']}>
+                <ProtectedRoute allowedRoles={['admin', 'pi', 'coordinator', 'investigator', 'dsmb']}>
                   <ExportsPage />
                 </ProtectedRoute>
               }

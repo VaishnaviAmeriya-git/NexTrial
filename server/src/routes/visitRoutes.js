@@ -3,6 +3,7 @@ const { Visit, Participant, Trial } = require('../models');
 const { authenticate } = require('../middleware/auth');
 const { authorize } = require('../middleware/rbac');
 const { recordAudit } = require('../middleware/audit');
+const { triggerRiskPredictionAsync } = require('../services/riskPredictionService');
 
 const router = express.Router();
 
@@ -19,7 +20,7 @@ router.get('/participants/:id/visits', async (req, res, next) => {
 });
 
 // POST /participants/:id/visits/generate
-router.post('/participants/:id/visits/generate', authorize(['admin', 'coordinator']), async (req, res, next) => {
+router.post('/participants/:id/visits/generate', authorize(['admin', 'pi', 'coordinator']), async (req, res, next) => {
   try {
     const participant = await Participant.findById(req.params.id);
     if (!participant) {
@@ -72,7 +73,7 @@ router.post('/participants/:id/visits/generate', authorize(['admin', 'coordinato
 });
 
 // PATCH /visits/:id
-router.patch('/visits/:id', authorize(['admin', 'coordinator', 'investigator']), async (req, res, next) => {
+router.patch('/visits/:id', authorize(['admin', 'pi', 'coordinator', 'investigator']), async (req, res, next) => {
   try {
     const visit = await Visit.findById(req.params.id);
     if (!visit) {
@@ -117,6 +118,11 @@ router.patch('/visits/:id', authorize(['admin', 'coordinator', 'investigator']),
       after: visit.toObject(),
       req,
     });
+
+    // Asynchronously compute Visit-3 dropout risk if Visit 3 just transitioned to Completed
+    if (Number(visit.visitNo) === 3 && visit.status === 'Completed') {
+      triggerRiskPredictionAsync(visit.participantId, req.user, req);
+    }
 
     res.status(200).json({ success: true, data: visit });
   } catch (err) {

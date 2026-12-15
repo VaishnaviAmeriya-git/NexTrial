@@ -1,186 +1,259 @@
 const express = require('express');
-const { Participant, Visit, AdverseEvent, RiskPrediction, Alert, Trial } = require('../models');
+const { Participant, RiskPrediction, Trial } = require('../models');
 const { authenticate } = require('../middleware/auth');
 const { requireTrialAccess, authorize } = require('../middleware/rbac');
 const { recordAudit } = require('../middleware/audit');
 const MLClient = require('../services/mlClient');
+const { evaluateAndStoreParticipantRisk } = require('../services/riskPredictionService');
 
 const router = express.Router();
 
 router.use(authenticate);
 
-// Helper to extract strictly pre-prediction point features (Visit 1 to 3)
-async function extractParticipantFeatures(participant) {
-  // Strict cutoff: only visits 1, 2, 3
-  const earlyVisits = await Visit.find({
-    participantId: participant._id,
-    visitNo: { $lte: 3 },
-  });
-
-  const missedVisits = earlyVisits.filter(v => v.status === 'Missed').length;
-  const completedVisits = earlyVisits.filter(v => v.status === 'Completed').length;
-  const totalEarly = earlyVisits.length || 1;
-  const compliancePct = Math.round((completedVisits / totalEarly) * 100);
-
-  // Adverse events on or before Visit 3 date (or day 35)
-  const cutoffDate = earlyVisits[earlyVisits.length - 1]?.scheduledDate || new Date();
-  const earlyAEs = await AdverseEvent.find({
-    participantId: participant._id,
-    onsetDate: { $lte: cutoffDate },
-  });
-
-  const aeCount = earlyAEs.length;
-  let maxSev = 0;
-  earlyAEs.forEach(a => {
-    if (a.severity === 'Severe') maxSev = Math.max(maxSev, 3);
-    else if (a.severity === 'Moderate') maxSev = Math.max(maxSev, 2);
-    else if (a.severity === 'Mild') maxSev = Math.max(maxSev, 1);
-  });
-
-  return {
-    participantId: participant.subjectId,
-    age: participant.age,
-    sex: participant.sex,
-    distance_km: participant.distanceKm,
-    missed_visits_so_far: missedVisits,
-    visit_compliance_pct: compliancePct,
-    ae_count: aeCount,
-    ae_max_severity: maxSev,
-  };
+function userCanAccessParticipantTrial(user, trialId) {
+  if (!user) return false;
+  if (user.role === 'admin') return true;
+  const assigned = (user.assignedTrials || []).map((t) => t.toString());
+  return assigned.includes(trialId.toString());
 }
 
-// POST /participants/:id/risk
-router.post('/participants/:id/risk', authorize(['admin', 'investigator', 'coordinator']), async (req, res, next) => {
-  try {
-    const participant = await Participant.findById(req.params.id);
-    if (!participant) {
-      return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Participant not found' } });
-    }
+// POST /api/v1/participants/:id/risk (pi, coordinator, investigator + admin)
+router.post(
+  '/participants/:id/risk',
+  authorize(['admin', 'pi', 'coordinator', 'investigator']),
+  async (req, res, next) => {
+    try {
+      const participant = await Participant.findById(req.params.id);
+      if (!participant) {
+        return res.status(404).json({
+          error: { code: 'NOT_FOUND', message: 'Participant not found' },
+        });
+      }
 
-    const features = await extractParticipantFeatures(participant);
-    const result = await MLClient.predictRisk(features);
+      if (!userCanAccessParticipantTrial(req.user, participant.trialId)) {
+        return res.status(403).json({
+          error: { code: 'FORBIDDEN', message: 'You do not have access to this participant trial' },
+        });
+      }
 
-    if (result.available && result.data) {
-      const predData = result.data;
-
-      // Persist in RiskPrediction collection
-      const record = await RiskPrediction.create({
-        participantId: participant._id,
-        trialId: participant.trialId,
-        asOfVisitNo: 3,
-        probability: predData.probability,
-        band: predData.band,
-        topFactors: predData.topFactors,
-        suggestedActions: predData.suggestedActions,
-        modelVersion: predData.modelVersion,
-        computedAt: new Date(),
+      const result = await evaluateAndStoreParticipantRisk({
+        participant,
+        user: req.user,
+        req,
+        enforceVisit3Completed: true,
       });
 
-      // If High risk, trigger alert for coordinator
-      if (predData.band === 'High') {
-        const existingAlert = await Alert.findOne({
-          type: 'HIGH_DROPOUT_RISK',
-          participantId: participant._id,
-          status: 'open',
+      if (result.visit3NotCompleted) {
+        return res.status(409).json({
+          error: {
+            code: 'VISIT_3_NOT_COMPLETED',
+            message:
+              'Cannot compute dropout risk before Visit 3 of 8 is marked Completed. Please complete Visits 1-3 first.',
+          },
         });
-        if (!existingAlert) {
-          await Alert.create({
-            type: 'HIGH_DROPOUT_RISK',
-            trialId: participant.trialId,
-            participantId: participant._id,
-            severity: 'warning',
-            message: `Participant ${participant.subjectId} flagged with HIGH dropout risk (${Math.round(predData.probability * 100)}%). Early coordinator outreach recommended.`,
-            status: 'open',
+      }
+
+      // If ML service is down or >3s timeout, never 500 — return status: 'unavailable'
+      return res.status(200).json({
+        success: true,
+        status: result.status,
+        data: result.data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// GET /api/v1/participants/:id/risk (latest result + history)
+router.get(
+  '/participants/:id/risk',
+  authorize(['admin', 'pi', 'coordinator', 'investigator']),
+  async (req, res, next) => {
+    try {
+      const participant = await Participant.findById(req.params.id);
+      if (!participant) {
+        return res.status(404).json({
+          error: { code: 'NOT_FOUND', message: 'Participant not found' },
+        });
+      }
+
+      if (!userCanAccessParticipantTrial(req.user, participant.trialId)) {
+        return res.status(403).json({
+          error: { code: 'FORBIDDEN', message: 'You do not have access to this participant trial' },
+        });
+      }
+
+      const history = await RiskPrediction.find({ participantId: participant._id })
+        .sort({ createdAt: -1 })
+        .limit(50);
+
+      res.status(200).json({
+        success: true,
+        data: {
+          participantId: participant._id,
+          subjectId: participant.subjectId,
+          latest: history[0] || null,
+          history,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// POST /api/v1/trials/:id/risk/refresh (pi, coordinator + admin; forbidden for investigator & recruiter)
+router.post(
+  '/trials/:id/risk/refresh',
+  requireTrialAccess,
+  authorize(['admin', 'pi', 'coordinator']),
+  async (req, res, next) => {
+    try {
+      const trialId = req.params.id;
+      const trial = await Trial.findById(trialId);
+      if (!trial) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Trial not found' } });
+      }
+
+      const participants = await Participant.find({
+        trialId,
+        status: { $in: ['Enrolled', 'Active', 'Completed', 'Withdrawn', 'Lost to follow-up'] },
+      });
+
+      let updatedCount = 0;
+      let skippedVisit3Incomplete = 0;
+      let mlUnavailable = false;
+
+      for (const p of participants) {
+        const result = await evaluateAndStoreParticipantRisk({
+          participant: p,
+          user: req.user,
+          req,
+          enforceVisit3Completed: true,
+        });
+        if (result.visit3NotCompleted) {
+          skippedVisit3Incomplete++;
+        } else if (!result.available) {
+          mlUnavailable = true;
+          break;
+        } else {
+          updatedCount++;
+        }
+      }
+
+      if (mlUnavailable && updatedCount === 0) {
+        return res.status(200).json({
+          success: true,
+          status: 'unavailable',
+          message: 'Prediction unavailable',
+          count: 0,
+        });
+      }
+
+      res.status(200).json({
+        success: true,
+        status: 'available',
+        message: `Batch risk evaluation completed for ${updatedCount} eligible participants (${skippedVisit3Incomplete} awaiting Visit 3).`,
+        count: updatedCount,
+        skippedVisit3Incomplete,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// GET /api/v1/trials/:id/risk-summary (counts per band for admin; counts + high-risk worklist for pi & coordinator)
+router.get(
+  '/trials/:id/risk-summary',
+  requireTrialAccess,
+  authorize(['admin', 'pi', 'coordinator', 'investigator']),
+  async (req, res, next) => {
+    try {
+      const trialId = req.params.id;
+      const trial = await Trial.findById(trialId);
+      if (!trial) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Trial not found' } });
+      }
+
+      // Fetch latest prediction per participant in trial
+      const predictions = await RiskPrediction.find({ trialId })
+        .sort({ createdAt: -1 })
+        .populate('participantId', 'subjectId age sex distanceKm status ayurveda');
+
+      const latestByParticipant = new Map();
+      for (const pred of predictions) {
+        if (!pred.participantId) continue;
+        const pid = pred.participantId._id.toString();
+        if (!latestByParticipant.has(pid)) {
+          latestByParticipant.set(pid, pred);
+        }
+      }
+
+      const counts = { Low: 0, Medium: 0, High: 0, totalEvaluated: 0 };
+      const highRiskWorklist = [];
+
+      for (const pred of latestByParticipant.values()) {
+        counts.totalEvaluated++;
+        if (counts[pred.band] !== undefined) counts[pred.band]++;
+        if (pred.band === 'High') {
+          highRiskWorklist.push({
+            participantId: pred.participantId._id,
+            subjectId: pred.participantId.subjectId,
+            age: pred.participantId.age,
+            sex: pred.participantId.sex,
+            distanceKm: pred.participantId.distanceKm,
+            prakriti: pred.participantId.ayurveda?.prakriti,
+            probability: pred.probability,
+            band: pred.band,
+            topFactors: pred.topFactors,
+            suggestedActions: pred.suggestedActions,
+            computedAt: pred.computedAt || pred.createdAt,
           });
         }
       }
 
-      return res.status(200).json({
-        success: true,
-        data: {
-          ...predData,
-          predictionAvailable: true,
-        },
-      });
-    }
+      highRiskWorklist.sort((a, b) => b.probability - a.probability);
 
-    // Graceful degradation when ML service is offline
-    res.status(200).json({
-      success: true,
-      data: {
-        predictionAvailable: false,
-        message: 'Prediction unavailable',
-        participantId: participant.subjectId,
-        probability: null,
-        band: 'Unavailable',
-        topFactors: [],
-        suggestedActions: ['Prediction unavailable. Monitor participant using standard clinical protocol.'],
-      },
-    });
-  } catch (err) {
-    next(err);
-  }
-});
+      const responseData = {
+        trialId,
+        trialShortCode: trial.shortCode,
+        counts,
+      };
 
-// POST /trials/:id/risk/refresh (Batch refresh)
-router.post('/trials/:id/risk/refresh', requireTrialAccess, authorize(['admin', 'investigator']), async (req, res, next) => {
-  try {
-    const trialId = req.params.id;
-    const participants = await Participant.find({
-      trialId,
-      status: { $in: ['Enrolled', 'Active'] },
-    });
-
-    let updatedCount = 0;
-    for (const p of participants) {
-      const features = await extractParticipantFeatures(p);
-      const resRisk = await MLClient.predictRisk(features);
-      if (resRisk.available && resRisk.data) {
-        await RiskPrediction.findOneAndUpdate(
-          { participantId: p._id },
-          {
-            trialId,
-            asOfVisitNo: 3,
-            probability: resRisk.data.probability,
-            band: resRisk.data.band,
-            topFactors: resRisk.data.topFactors,
-            suggestedActions: resRisk.data.suggestedActions,
-            modelVersion: resRisk.data.modelVersion,
-            computedAt: new Date(),
-          },
-          { upsert: true }
-        );
-        updatedCount++;
+      // Admin sees aggregate counts per band; PI and Coordinator (and Investigator) get high-risk worklist too
+      if (['pi', 'coordinator', 'investigator'].includes(req.user.role)) {
+        responseData.highRiskWorklist = highRiskWorklist;
       }
+
+      res.status(200).json({
+        success: true,
+        data: responseData,
+      });
+    } catch (err) {
+      next(err);
     }
-
-    res.status(200).json({
-      success: true,
-      message: `Batch risk evaluation completed for ${updatedCount} active participants.`,
-      count: updatedCount,
-    });
-  } catch (err) {
-    next(err);
   }
-});
+);
 
-// GET /ml/model-info
-router.get('/ml/model-info', async (req, res, next) => {
+// GET /api/v1/ml/model-info (admin, pi)
+router.get('/ml/model-info', authorize(['admin', 'pi']), async (req, res, next) => {
   try {
     const info = await MLClient.getModelInfo();
-    res.status(200).json({ success: true, data: info.data });
+    res.status(200).json({
+      success: true,
+      status: info.status,
+      data: info.data,
+    });
   } catch (err) {
     next(err);
   }
 });
 
-// POST /ml/retrain (Admin only)
+// POST /api/v1/ml/retrain (Admin only - retained cleanly)
 router.post('/ml/retrain', authorize(['admin']), async (req, res, next) => {
   try {
-    const axios = require('axios');
-    const mlUrl = process.env.ML_SERVICE_URL || 'http://localhost:8000';
-    const response = await axios.post(`${mlUrl}/train`, {}, { timeout: 4000 });
-
     await recordAudit({
       who: req.user._id,
       userEmail: req.user.email,
@@ -189,15 +262,19 @@ router.post('/ml/retrain', authorize(['admin']), async (req, res, next) => {
       entityId: 'v1.0-rf',
       action: 'RETRAIN',
       before: null,
-      after: { triggeredAt: new Date() },
+      after: { triggeredAt: new Date(), note: 'Offline CLI retraining via ml-service/src/train.py' },
       req,
     });
 
-    res.status(202).json({ success: true, data: response.data });
-  } catch (err) {
-    res.status(503).json({
-      error: { code: 'ML_SERVICE_UNAVAILABLE', message: 'ML service unavailable for retraining' },
+    res.status(202).json({
+      success: true,
+      data: {
+        status: 'accepted',
+        message: 'Retraining logged. Run `python -m src.train` in ml-service for reproducible training.',
+      },
     });
+  } catch (err) {
+    next(err);
   }
 });
 

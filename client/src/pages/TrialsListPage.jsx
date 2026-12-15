@@ -90,7 +90,7 @@ export default function TrialsListPage() {
           </p>
         </div>
 
-        {['admin', 'coordinator'].includes(user?.role) && (
+        {['admin', 'pi', 'coordinator'].includes(user?.role) && (
           <button
             onClick={() => setShowCreateModal(true)}
             className="h-10 px-4 bg-primary hover:bg-primary-hover text-white text-sm font-semibold rounded-[4px] flex items-center gap-2 self-start sm:self-auto"

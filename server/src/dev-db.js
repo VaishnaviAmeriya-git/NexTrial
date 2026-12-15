@@ -20,7 +20,9 @@ async function startDevMongo() {
     console.log(`[DevMongo] Standalone MongoDB server running on port 27017 at mongodb://127.0.0.1:27017/nextrial`);
     console.log(`[DevMongo] Data persistence path: ${dbDir}`);
 
+    const keepAlive = setInterval(() => {}, 60000);
     process.on('SIGINT', async () => {
+      clearInterval(keepAlive);
       await mongod.stop();
       process.exit(0);
     });

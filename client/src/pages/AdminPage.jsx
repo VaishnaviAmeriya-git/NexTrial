@@ -423,18 +423,20 @@ export default function AdminPage() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <div className="p-3 bg-slate-50 border rounded">
               <span className="text-text-muted block font-semibold">Model Version</span>
-              <span className="text-sm font-bold font-mono text-primary">{modelInfo?.modelVersion || 'v1.0-rf'}</span>
+              <span className="text-sm font-bold font-mono text-primary">
+                {modelInfo?.model_version || modelInfo?.modelVersion || 'unavailable'}
+              </span>
             </div>
             <div className="p-3 bg-slate-50 border rounded">
               <span className="text-text-muted block font-semibold">Test ROC-AUC</span>
               <span className="text-sm font-bold font-mono text-status-success">
-                {modelInfo?.metrics?.rocAuc || '0.8735'}
+                {modelInfo?.headline_metrics?.roc_auc ?? modelInfo?.metrics?.rocAuc ?? '—'}
               </span>
             </div>
             <div className="p-3 bg-slate-50 border rounded">
               <span className="text-text-muted block font-semibold">PR-AUC</span>
               <span className="text-sm font-bold font-mono text-secondary">
-                {modelInfo?.metrics?.prAuc || '0.7375'}
+                {modelInfo?.headline_metrics?.pr_auc ?? modelInfo?.metrics?.prAuc ?? '—'}
               </span>
             </div>
           </div>
@@ -442,7 +444,7 @@ export default function AdminPage() {
           <div className="p-3 bg-amber-50 border border-amber-300 rounded text-xs text-amber-900 space-y-1">
             <strong>Model Card Scope & Limitation:</strong>
             <p>
-              Trained entirely on synthetic clinical trial data (N=5,000, 80/20 train/test). Metrics reflect recoverability of designed signal, not real-world performance. Intended use is clinical decision support and coordinator outreach alerting only.
+              {modelInfo?.disclaimer || 'Trained entirely on synthetic clinical trial data (2000 rows, 80/20 train/test). Metrics reflect recoverability of a designed signal, not real-world performance. Intended use is decision support and coordinator outreach alerting only.'}
             </p>
           </div>
         </div>

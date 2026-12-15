@@ -346,7 +346,7 @@ export default function TrialDetailPage() {
                 <div>Status: <span>{trial.ctri?.prospective ? 'Prospective Registration' : 'Retrospective'}</span></div>
                 <div>Registered Date: <span>{trial.ctri?.registeredAt ? new Date(trial.ctri.registeredAt).toLocaleDateString() : 'N/A'}</span></div>
               </div>
-              {['admin', 'coordinator'].includes(user?.role) && (
+              {['admin', 'pi', 'coordinator'].includes(user?.role) && (
                 <button
                   onClick={() => setShowCTRIModal(true)}
                   className="px-3 py-1.5 bg-white border border-border text-primary hover:bg-slate-50 rounded text-xs font-semibold"
@@ -415,7 +415,7 @@ export default function TrialDetailPage() {
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-primary">Trial Participant Cohort</h3>
-            {['admin', 'coordinator'].includes(user?.role) && (
+            {['admin', 'pi', 'coordinator', 'recruiter'].includes(user?.role) && (
               <button
                 onClick={() => {
                   setPartStep(1);

@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const topFactorSchema = new mongoose.Schema(
   {
     feature: { type: String, required: true },
-    value: { type: Number, required: true },
+    value: { type: mongoose.Schema.Types.Mixed, required: true },
     contribution: { type: Number, required: true },
     direction: { type: String, default: 'Increases risk' },
     label: { type: String, default: '' },
@@ -41,7 +41,18 @@ const riskPredictionSchema = new mongoose.Schema(
       required: true,
       enum: ['Low', 'Medium', 'High'],
     },
+    riskLevel: {
+      type: String,
+      enum: ['Low', 'Medium', 'High'],
+      default: function () {
+        return this.band;
+      },
+    },
     topFactors: [topFactorSchema],
+    featuresSnapshot: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
     suggestedActions: [
       {
         type: String,
@@ -51,6 +62,15 @@ const riskPredictionSchema = new mongoose.Schema(
       type: String,
       required: true,
       default: 'v1.0-rf',
+    },
+    explanationMethod: {
+      type: String,
+      default: 'shap_tree_explainer',
+    },
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
     },
     computedAt: {
       type: Date,
@@ -65,6 +85,7 @@ const riskPredictionSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+riskPredictionSchema.index({ participantId: 1, createdAt: -1 });
 riskPredictionSchema.index({ participantId: 1, asOfVisitNo: 1 });
 riskPredictionSchema.index({ trialId: 1, band: 1 });
 

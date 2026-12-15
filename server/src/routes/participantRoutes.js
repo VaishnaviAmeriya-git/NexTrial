@@ -42,15 +42,28 @@ router.get('/trials/:id/participants', requireTrialAccess, async (req, res, next
 
     const participants = await Participant.find(query).sort({ createdAt: -1 });
 
-    // Attach latest risk prediction band if available
-    const participantIds = participants.map(p => p._id);
-    const risks = await RiskPrediction.find({ participantId: { $in: participantIds } });
-    const riskMap = new Map(risks.map(r => [r.participantId.toString(), r]));
+    // Attach latest risk prediction band if available (Recruiter is forbidden from risk data)
+    const isRecruiter = req.user.role === 'recruiter';
+    const riskMap = new Map();
+    if (!isRecruiter) {
+      const participantIds = participants.map((p) => p._id);
+      const risks = await RiskPrediction.find({ participantId: { $in: participantIds } }).sort({ createdAt: -1 });
+      for (const r of risks) {
+        const key = r.participantId.toString();
+        if (!riskMap.has(key)) riskMap.set(key, r);
+      }
+    }
 
-    let results = participants.map(p => {
+    let results = participants.map((p) => {
       const obj = p.toObject();
-      const r = riskMap.get(p._id.toString());
-      obj.latestRisk = r ? { probability: r.probability, band: r.band, topFactors: r.topFactors } : null;
+      if (isRecruiter) {
+        obj.latestRisk = null;
+      } else {
+        const r = riskMap.get(p._id.toString());
+        obj.latestRisk = r
+          ? { probability: r.probability, band: r.band, topFactors: r.topFactors, modelVersion: r.modelVersion }
+          : null;
+      }
       return obj;
     });
 
@@ -64,8 +77,8 @@ router.get('/trials/:id/participants', requireTrialAccess, async (req, res, next
   }
 });
 
-// POST /trials/:id/participants
-router.post('/trials/:id/participants', requireTrialAccess, authorize(['admin', 'coordinator']), async (req, res, next) => {
+// POST /trials/:id/participants (Recruiter can screen & recruit)
+router.post('/trials/:id/participants', requireTrialAccess, authorize(['admin', 'pi', 'coordinator', 'recruiter']), async (req, res, next) => {
   try {
     const trialId = req.params.id;
     const trial = await Trial.findById(trialId);
@@ -144,10 +157,11 @@ router.get('/participants/:id', async (req, res, next) => {
       return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Participant not found' } });
     }
 
+    const isRecruiter = req.user.role === 'recruiter';
     const [visits, consent, latestRisk, adverseEvents] = await Promise.all([
       Visit.find({ participantId: participant._id }).sort({ visitNo: 1 }),
       Consent.findOne({ participantId: participant._id }).sort({ signedAt: -1 }),
-      RiskPrediction.findOne({ participantId: participant._id }).sort({ computedAt: -1 }),
+      isRecruiter ? Promise.resolve(null) : RiskPrediction.findOne({ participantId: participant._id }).sort({ createdAt: -1 }),
       AdverseEvent.find({ participantId: participant._id }).sort({ reportedAt: -1 }),
     ]);
 
@@ -167,7 +181,7 @@ router.get('/participants/:id', async (req, res, next) => {
 });
 
 // PATCH /participants/:id
-router.patch('/participants/:id', authorize(['admin', 'coordinator', 'investigator']), async (req, res, next) => {
+router.patch('/participants/:id', authorize(['admin', 'pi', 'coordinator', 'investigator']), async (req, res, next) => {
   try {
     const participant = await Participant.findById(req.params.id);
     if (!participant) {
@@ -203,7 +217,7 @@ router.patch('/participants/:id', authorize(['admin', 'coordinator', 'investigat
 });
 
 // POST /participants/:id/consent
-router.post('/participants/:id/consent', authorize(['admin', 'coordinator']), async (req, res, next) => {
+router.post('/participants/:id/consent', authorize(['admin', 'pi', 'coordinator']), async (req, res, next) => {
   try {
     const participant = await Participant.findById(req.params.id);
     if (!participant) {
@@ -274,7 +288,7 @@ router.post('/participants/:id/consent', authorize(['admin', 'coordinator']), as
 });
 
 // POST /participants/:id/status
-router.post('/participants/:id/status', authorize(['admin', 'investigator']), async (req, res, next) => {
+router.post('/participants/:id/status', authorize(['admin', 'pi', 'investigator']), async (req, res, next) => {
   try {
     const { status, reason } = req.body;
     const participant = await Participant.findById(req.params.id);
