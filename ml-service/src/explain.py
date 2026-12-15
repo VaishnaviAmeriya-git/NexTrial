@@ -216,3 +216,75 @@ def explain_single_prediction(
             }
         )
     return factors, "global_importance_fallback"
+
+
+def explain_batch_predictions(
+    pipeline,
+    explainers: Optional[List[shap.TreeExplainer]],
+    batch_df: pd.DataFrame,
+    global_importances: Optional[Dict[str, float]] = None,
+    top_k: int = 3,
+) -> Tuple[List[List[Dict[str, Any]]], str]:
+    """Vectorized SHAP TreeExplainer attribution across a batch of rows."""
+    n = len(batch_df)
+    if n == 0:
+        return [], "shap_tree_explainer"
+
+    if explainers:
+        try:
+            pre = pipeline.named_steps["preprocessor"]
+            X_enc = pre.transform(batch_df)
+            encoded_names = list(pre.get_feature_names_out())
+
+            # Use primary fold estimator in vectorized mode for sub-second batch throughput
+            sv = explainers[0].shap_values(X_enc)
+            if isinstance(sv, list):
+                sv_pos = np.asarray(sv[1] if len(sv) > 1 else sv[0])
+            elif isinstance(sv, np.ndarray) and sv.ndim == 3:
+                sv_pos = sv[:, :, 1]
+            else:
+                sv_pos = np.asarray(sv)
+
+            # Precompute column indices per raw feature
+            raw_to_cols: Dict[str, List[int]] = {f: [] for f in RAW_FEATURES}
+            for col_idx, enc_name in enumerate(encoded_names):
+                rf = map_encoded_to_raw_feature(enc_name)
+                if rf in raw_to_cols:
+                    raw_to_cols[rf].append(col_idx)
+
+            all_factors: List[List[Dict[str, Any]]] = []
+            for i in range(n):
+                raw_row = batch_df.iloc[i]
+                row_sv = sv_pos[i]
+                raw_contrib = {
+                    f: float(np.sum(row_sv[cols])) if cols else 0.0
+                    for f, cols in raw_to_cols.items()
+                }
+                ranked = sorted(raw_contrib.items(), key=lambda kv: abs(kv[1]), reverse=True)[:top_k]
+                factors = []
+                for feat, contrib in ranked:
+                    val = raw_row[feat]
+                    val_out = float(val) if isinstance(val, (int, float, np.number)) else str(val)
+                    factors.append(
+                        {
+                            "feature": feat,
+                            "label": format_plain_label(feat, val),
+                            "value": val_out,
+                            "contribution": round(float(contrib), 4),
+                            "direction": "Increases risk" if contrib >= 0 else "Reduces risk",
+                        }
+                    )
+                all_factors.append(factors)
+            return all_factors, "shap_tree_explainer"
+        except Exception as exc:
+            logger.warning("Batch SHAP fallback triggered: %s", exc)
+
+    # Fallback row-by-row using global importance
+    out = []
+    method = "global_importance_fallback"
+    for i in range(n):
+        f_list, method = explain_single_prediction(
+            pipeline, None, batch_df.iloc[[i]], global_importances=global_importances, top_k=top_k
+        )
+        out.append(f_list)
+    return out, method

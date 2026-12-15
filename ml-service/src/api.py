@@ -22,7 +22,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, model_validator
 
-from src.explain import RAW_FEATURES, build_explainers, explain_single_prediction
+from src.explain import RAW_FEATURES, build_explainers, explain_batch_predictions, explain_single_prediction
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("nextrial-ml-api")
@@ -35,7 +35,7 @@ METRICS_PATH = os.path.join(ARTIFACTS_DIR, "metrics.json")
 THRESHOLDS_PATH = os.path.join(ARTIFACTS_DIR, "thresholds.yaml")
 SCHEMA_PATH = os.path.join(ARTIFACTS_DIR, "feature_schema.json")
 
-DEFAULT_INTERNAL_KEY = "nextrial-internal-ml-dev-key"
+DEFAULT_INTERNAL_KEY = "nextrial-internal-ml-dev-key-change-me"
 
 
 def get_expected_internal_key() -> str:
@@ -342,4 +342,57 @@ def predict(req: PredictRequest):
 
 @app.post("/predict/batch", response_model=List[PredictResponse], dependencies=[Depends(verify_internal_key)])
 def predict_batch(req: BatchPredictRequest):
-    return [_score_row(p) for p in req.participants]
+    if state.model is None or not state.sha256_verified:
+        raise HTTPException(status_code=503, detail="Verified ML model is not loaded")
+
+    batch_df = pd.DataFrame(
+        [
+            {
+                "age": float(p.age),
+                "gender": p.gender,
+                "distance_km": float(p.distance_km),
+                "prakriti": p.prakriti,
+                "dosha": p.dosha,
+                "missed_visits": int(p.missed_visits),
+                "visit_compliance_pct": float(p.visit_compliance_pct),
+                "ae_count": int(p.ae_count),
+                "ae_max_severity": int(p.ae_max_severity),
+            }
+            for p in req.participants
+        ],
+        columns=RAW_FEATURES,
+    )
+
+    probs = state.model.predict_proba(batch_df)[:, 1]
+    raw_imp = state.metrics.get("feature_importance", {}).get("impurity_by_raw_feature")
+    all_factors, method = explain_batch_predictions(
+        state.model,
+        state.explainers,
+        batch_df,
+        global_importances=raw_imp,
+        top_k=3,
+    )
+    m_ver = state.metrics.get("model_version", "v1.0-rf")
+
+    responses = []
+    for p_req, prob_val, factors_raw in zip(req.participants, probs, all_factors):
+        prob = float(prob_val)
+        band, actions = _band_and_actions(prob)
+        factors = [FactorOut(**f) for f in factors_raw]
+        responses.append(
+            PredictResponse(
+                participant_id=p_req.participant_id,
+                probability=round(prob, 4),
+                band=band,
+                top_factors=factors,
+                model_version=m_ver,
+                synthetic_data=True,
+                explanation_method=method,
+                suggested_actions=actions,
+                participantId=p_req.participant_id,
+                topFactors=factors,
+                modelVersion=m_ver,
+                suggestedActions=actions,
+            )
+        )
+    return responses
