@@ -70,9 +70,23 @@ function severityCodeToLabel(code) {
   return 'Mild';
 }
 
-async function seed() {
-  console.log('[Seed] Starting idempotent database seed from demo_cohort_v1.csv...');
+async function seed(options = {}) {
+  const ifEmpty = options.ifEmpty || process.argv.includes('--if-empty');
+  console.log(`[Seed] Starting database seed from demo_cohort_v1.csv${ifEmpty ? ' (--if-empty mode)' : ''}...`);
   await connectDB();
+
+  if (ifEmpty) {
+    const [userCount, trialCount] = await Promise.all([
+      User.countDocuments({}),
+      Trial.countDocuments({}),
+    ]);
+    if (userCount > 0 && trialCount > 0) {
+      console.log(`[Seed] Database already has ${userCount} users and ${trialCount} trials. Preserving existing data.`);
+      await disconnectDB();
+      process.exit(0);
+    }
+    console.log('[Seed] Database is empty. Proceeding with initial demo seed...');
+  }
 
   await Promise.all([
     User.deleteMany({}),
@@ -245,7 +259,9 @@ async function seed() {
   ]);
 
   // --- 4. Load 300 Participants from demo_cohort_v1.csv (NEVER training rows!) ---
-  const demoCsvPath = path.resolve(__dirname, '../../ml-service/data/demo_cohort_v1.csv');
+  const demoCsvPath = process.env.DEMO_COHORT_CSV_PATH
+    ? path.resolve(process.env.DEMO_COHORT_CSV_PATH)
+    : path.resolve(__dirname, '../../ml-service/data/demo_cohort_v1.csv');
   const demoRows = parseDemoCohortCsv(demoCsvPath);
   console.log(`[Seed] Loaded ${demoRows.length} rows from demo_cohort_v1.csv`);
 

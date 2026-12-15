@@ -55,12 +55,17 @@ dist-ssr/
 # Database storage
 server/.db-data/
 .db-data/
+.demo-data/
 *.joblib
+
+# Exhibition offline bundles & runtime artifacts
+offline-bundle/
+logs/
+.pids/
+*.tar
+*.tar.gz
 
 client/dist/
 
 # Test Coverage
 coverage/
-
-.db-data/
-server/.db-data/
