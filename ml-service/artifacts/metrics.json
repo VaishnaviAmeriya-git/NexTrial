@@ -1,0 +1,268 @@
+{
+  "model_version": "v1.0-rf",
+  "trained_at": "2026-12-15T06:59:42.652571+00:00",
+  "algorithm": "RandomForestClassifier (300 trees, max_depth=10, min_samples_leaf=5, balanced_subsample) + Sigmoid Calibration",
+  "generator_commit_hash": "3bffa3cfda56ca5f0fa9ec87d1c192cd4e76dee6",
+  "git_hash": "3bffa3cfda56ca5f0fa9ec87d1c192cd4e76dee6",
+  "data_sha256": "e2c6a0f319e9da0c911e71404453ebd7c4123a7695e327ed854b1a11e4fe538e",
+  "model_sha256": "803764c0a56efee454a3c793288d8d2edd8f727630399f6431ba834499be73ae",
+  "synthetic_data": true,
+  "library_versions": {
+    "python": "3.14.5",
+    "scikit-learn": "1.9.1",
+    "pandas": "2.3.3",
+    "numpy": "2.3.3",
+    "shap": "0.54.1",
+    "joblib": "1.6.0"
+  },
+  "dataset": {
+    "path": "data/synthetic_dropout_v1.csv",
+    "n_total": 2000,
+    "n_train": 1600,
+    "n_test": 400,
+    "prevalence": 0.2495,
+    "missed_compliance_corr": -0.941
+  },
+  "model_selection": {
+    "presented_cv_roc_auc_mean": 0.7682,
+    "presented_cv_roc_auc_std": 0.0323,
+    "tuned_cv_roc_auc_mean": 0.7769,
+    "tuned_cv_roc_auc_std": 0.0301,
+    "tuned_best_params": {
+      "n_estimators": 200,
+      "min_samples_leaf": 12,
+      "max_features": "sqrt",
+      "max_depth": 12,
+      "class_weight": "balanced_subsample"
+    },
+    "adoption_threshold": 0.8005,
+    "selected": "presented"
+  },
+  "calibration": {
+    "uncalibrated_cv_brier": 0.1603,
+    "calibrated_cv_brier": 0.1422,
+    "calibration_applied": true
+  },
+  "threshold_selection": {
+    "train_cv_optimal_f1_threshold": 0.3,
+    "train_cv_optimal_f1_score": 0.5714
+  },
+  "baselines_and_final": {
+    "dummy": {
+      "cv_roc_auc": 0.5,
+      "test_roc_auc": 0.5,
+      "test_pr_auc": 0.25,
+      "test_brier": 0.25,
+      "test_f1_at_0_50": 0.0
+    },
+    "logistic_regression": {
+      "cv_roc_auc": 0.7574,
+      "test_roc_auc": 0.7957,
+      "test_pr_auc": 0.633,
+      "test_brier": 0.1782,
+      "test_f1_at_0_50": 0.5657
+    },
+    "decision_tree": {
+      "cv_roc_auc": 0.7295,
+      "test_roc_auc": 0.6465,
+      "test_pr_auc": 0.4773,
+      "test_brier": 0.2015,
+      "test_f1_at_0_50": 0.5025
+    },
+    "random_forest_final": {
+      "cv_roc_auc": 0.7682,
+      "test_roc_auc": 0.7641,
+      "test_pr_auc": 0.5938,
+      "test_brier": 0.1477,
+      "test_f1_at_0_50": 0.4444
+    }
+  },
+  "test_metrics": {
+    "roc_auc": 0.7641,
+    "pr_auc": 0.5938,
+    "brier_score": 0.1477,
+    "at_cv_opt": {
+      "threshold": 0.3,
+      "precision": 0.5354,
+      "recall": 0.53,
+      "f1": 0.5327,
+      "confusion_matrix": [
+        [
+          254,
+          46
+        ],
+        [
+          47,
+          53
+        ]
+      ]
+    },
+    "at_0_50": {
+      "threshold": 0.5,
+      "precision": 0.7273,
+      "recall": 0.32,
+      "f1": 0.4444,
+      "confusion_matrix": [
+        [
+          288,
+          12
+        ],
+        [
+          68,
+          32
+        ]
+      ]
+    },
+    "at_0_60": {
+      "threshold": 0.6,
+      "precision": 0.8182,
+      "recall": 0.27,
+      "f1": 0.406,
+      "confusion_matrix": [
+        [
+          294,
+          6
+        ],
+        [
+          73,
+          27
+        ]
+      ]
+    }
+  },
+  "test_bootstrap_95ci": {
+    "roc_auc": [
+      0.7099,
+      0.8193
+    ],
+    "pr_auc": [
+      0.4952,
+      0.6855
+    ],
+    "brier_score": [
+      0.1256,
+      0.1687
+    ],
+    "f1_at_0_50": [
+      0.3396,
+      0.5409
+    ],
+    "precision_at_0_50": [
+      0.5938,
+      0.8572
+    ],
+    "recall_at_0_50": [
+      0.2323,
+      0.4186
+    ],
+    "f1_at_cv_opt": [
+      0.442,
+      0.6174
+    ]
+  },
+  "repeated_5x5_cv": {
+    "roc_auc_mean": 0.7637,
+    "roc_auc_std": 0.0267,
+    "pr_auc_mean": 0.6089,
+    "pr_auc_std": 0.0424,
+    "brier_mean": 0.1442,
+    "brier_std": 0.0068
+  },
+  "risk_bands": {
+    "Low": {
+      "rule": "p < 0.30",
+      "count": 301,
+      "dropouts": 47,
+      "observed_dropout_rate": 0.1561
+    },
+    "Medium": {
+      "rule": "0.30 <= p < 0.60",
+      "count": 66,
+      "dropouts": 26,
+      "observed_dropout_rate": 0.3939
+    },
+    "High": {
+      "rule": "p >= 0.60",
+      "count": 33,
+      "dropouts": 27,
+      "observed_dropout_rate": 0.8182
+    }
+  },
+  "feature_importance": {
+    "impurity_by_raw_feature": {
+      "age": 0.14116,
+      "gender": 0.02952,
+      "distance_km": 0.13569,
+      "prakriti": 0.07181,
+      "dosha": 0.04013,
+      "missed_visits": 0.17503,
+      "visit_compliance_pct": 0.33961,
+      "ae_count": 0.03099,
+      "ae_max_severity": 0.03605
+    },
+    "permutation_on_test": {
+      "age": {
+        "mean": 0.01271,
+        "std": 0.00905,
+        "ci_low": -0.00502,
+        "ci_high": 0.03044
+      },
+      "gender": {
+        "mean": 0.00379,
+        "std": 0.00644,
+        "ci_low": -0.00883,
+        "ci_high": 0.01641
+      },
+      "distance_km": {
+        "mean": 0.00536,
+        "std": 0.00993,
+        "ci_low": -0.01411,
+        "ci_high": 0.02483
+      },
+      "prakriti": {
+        "mean": -0.00419,
+        "std": 0.00585,
+        "ci_low": -0.01565,
+        "ci_high": 0.00727
+      },
+      "dosha": {
+        "mean": -0.00389,
+        "std": 0.00412,
+        "ci_low": -0.01197,
+        "ci_high": 0.00418
+      },
+      "missed_visits": {
+        "mean": 0.03995,
+        "std": 0.01411,
+        "ci_low": 0.0123,
+        "ci_high": 0.0676
+      },
+      "visit_compliance_pct": {
+        "mean": 0.08752,
+        "std": 0.02318,
+        "ci_low": 0.04209,
+        "ci_high": 0.13296
+      },
+      "ae_count": {
+        "mean": 0.00747,
+        "std": 0.006,
+        "ci_low": -0.00429,
+        "ci_high": 0.01922
+      },
+      "ae_max_severity": {
+        "mean": 0.01061,
+        "std": 0.00702,
+        "ci_low": -0.00315,
+        "ci_high": 0.02437
+      }
+    }
+  },
+  "negative_control_check": {
+    "prakriti_perm_importance": -0.00419,
+    "dosha_perm_importance": -0.00389,
+    "mean_causal_perm_importance": 0.02727,
+    "negative_controls_near_zero": true,
+    "summary": "Negative controls prakriti (-0.00419) and dosha (-0.00389) show near-zero permutation importance compared to causal clinical features (mean 0.02727)."
+  },
+  "disclaimer": "Synthetic data only. Metrics reflect recoverability of a designed statistical signal, not real-world clinical accuracy. Decision support only."
+}

@@ -1,0 +1,70 @@
+{
+  "version": "1.0",
+  "prediction_point": "visit_3_of_8",
+  "raw_features": [
+    "age",
+    "gender",
+    "distance_km",
+    "prakriti",
+    "dosha",
+    "missed_visits",
+    "visit_compliance_pct",
+    "ae_count",
+    "ae_max_severity"
+  ],
+  "numeric_features": [
+    "age",
+    "distance_km",
+    "missed_visits",
+    "visit_compliance_pct",
+    "ae_count",
+    "ae_max_severity"
+  ],
+  "categorical_features": {
+    "gender": [
+      "M",
+      "F",
+      "Other"
+    ],
+    "prakriti": [
+      "Vata",
+      "Pitta",
+      "Kapha",
+      "Vata-Pitta",
+      "Pitta-Kapha",
+      "Vata-Kapha",
+      "Sama"
+    ],
+    "dosha": [
+      "Vata",
+      "Pitta",
+      "Kapha"
+    ]
+  },
+  "ranges": {
+    "age": [
+      18,
+      80
+    ],
+    "distance_km": [
+      0.5,
+      250.0
+    ],
+    "missed_visits": [
+      0,
+      3
+    ],
+    "visit_compliance_pct": [
+      0.0,
+      100.0
+    ],
+    "ae_count": [
+      0,
+      50
+    ],
+    "ae_max_severity": [
+      0,
+      3
+    ]
+  }
+}
