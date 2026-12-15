@@ -70,16 +70,27 @@ function ProtectedRoute({ children, allowedRoles }) {
   return children;
 }
 
+function getHomePath(role) {
+  return role === 'recruiter' ? '/participants' : '/dashboard';
+}
+
 function PublicRoute({ children }) {
-  const { isAuthenticated, loading } = useAuth();
+  const { isAuthenticated, loading, user } = useAuth();
   // While checking auth, show the login page immediately (don't show blank)
   if (loading) {
     return children;
   }
   if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to={getHomePath(user?.role)} replace />;
   }
   return children;
+}
+
+function RootRedirect() {
+  const { isAuthenticated, loading, user } = useAuth();
+  if (loading) return null;
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  return <Navigate to={getHomePath(user?.role)} replace />;
 }
 
 export default function App() {
@@ -102,7 +113,7 @@ export default function App() {
             <Route
               path="/dashboard"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute allowedRoles={['admin', 'pi', 'coordinator', 'investigator', 'iec_member', 'pv_officer', 'dsmb']}>
                   <DashboardPage />
                 </ProtectedRoute>
               }
@@ -129,7 +140,7 @@ export default function App() {
             <Route
               path="/participants"
               element={
-                <ProtectedRoute allowedRoles={['admin', 'coordinator', 'investigator']}>
+                <ProtectedRoute allowedRoles={['admin', 'pi', 'coordinator', 'investigator', 'recruiter']}>
                   <ParticipantsListPage />
                 </ProtectedRoute>
               }
@@ -138,7 +149,7 @@ export default function App() {
             <Route
               path="/participants/:id"
               element={
-                <ProtectedRoute allowedRoles={['admin', 'coordinator', 'investigator']}>
+                <ProtectedRoute allowedRoles={['admin', 'pi', 'coordinator', 'investigator', 'recruiter']}>
                   <ParticipantDetailPage />
                 </ProtectedRoute>
               }
@@ -147,7 +158,7 @@ export default function App() {
             <Route
               path="/at-risk"
               element={
-                <ProtectedRoute allowedRoles={['admin', 'coordinator', 'investigator']}>
+                <ProtectedRoute allowedRoles={['admin', 'pi', 'coordinator', 'investigator']}>
                   <AtRiskWorklistPage />
                 </ProtectedRoute>
               }
@@ -156,7 +167,7 @@ export default function App() {
             <Route
               path="/safety"
               element={
-                <ProtectedRoute allowedRoles={['admin', 'coordinator', 'investigator', 'pv_officer', 'dsmb']}>
+                <ProtectedRoute allowedRoles={['admin', 'pi', 'coordinator', 'investigator', 'pv_officer', 'dsmb']}>
                   <SafetyReportsPage />
                 </ProtectedRoute>
               }
@@ -190,8 +201,8 @@ export default function App() {
             />
 
             {/* Default & Catch-all */}
-            <Route path="/" element={<Navigate to="/dashboard" replace />} />
-            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/" element={<RootRedirect />} />
+            <Route path="*" element={<RootRedirect />} />
           </Routes>
         </AuthProvider>
       </BrowserRouter>
