@@ -1,9 +1,12 @@
-const mongoose = require('mongoose');
+const fs = require('fs');
+const path = require('path');
 const bcrypt = require('bcryptjs');
 const dotenv = require('dotenv');
 
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 dotenv.config();
 
+const models = require('../src/models');
 const {
   User,
   Trial,
@@ -18,19 +21,59 @@ const {
   Alert,
   AuditLog,
   Settings,
-} = require('../src/models');
+} = models;
 const { connectDB, disconnectDB } = require('../src/config/db');
-const { CodingService } = require('../src/services/codingService');
 const AlertsService = require('../src/services/alertsService');
+const MLClient = require('../src/services/mlClient');
+const { buildFeaturesFromRecords } = require('../src/services/featureExtractor');
+const { normalizePredictionPayload } = require('../src/services/riskPredictionService');
+const { GENESIS_HASH, computeAuditHash } = require('../src/utils/auditVerifier');
 
-const PRAKRITIS = ['vata', 'pitta', 'kapha', 'vata-pitta', 'pitta-kapha', 'vata-kapha', 'sama'];
-const DOSHA_IMBALANCES = ['Vata Vriddhi', 'Pitta Vriddhi', 'Kapha Vriddhi', 'Tridosha'];
+function parseDemoCohortCsv(csvPath) {
+  const raw = fs.readFileSync(csvPath, 'utf-8').trim();
+  const lines = raw.split(/\r?\n/);
+  const headers = lines[0].split(',').map((h) => h.trim());
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    if (!lines[i].trim()) continue;
+    const cols = lines[i].split(',').map((c) => c.trim());
+    const obj = {};
+    headers.forEach((h, idx) => {
+      obj[h] = cols[idx];
+    });
+    rows.push({
+      participant_id: obj.participant_id,
+      age: Number(obj.age),
+      gender: obj.gender,
+      distance_km: Number(obj.distance_km),
+      prakriti: obj.prakriti,
+      dosha: obj.dosha,
+      missed_visits: parseInt(obj.missed_visits, 10),
+      visit_compliance_pct: Number(obj.visit_compliance_pct),
+      ae_count: parseInt(obj.ae_count, 10),
+      ae_max_severity: parseInt(obj.ae_max_severity, 10),
+      dropped_out: parseInt(obj.dropped_out, 10),
+    });
+  }
+  return rows;
+}
+
+function genderToSex(g) {
+  if (g === 'M') return 'Male';
+  if (g === 'F') return 'Female';
+  return 'Other';
+}
+
+function severityCodeToLabel(code) {
+  if (code === 3) return 'Severe';
+  if (code === 2) return 'Moderate';
+  return 'Mild';
+}
 
 async function seed() {
-  console.log('[Seed] Starting idempotent database seed...');
+  console.log('[Seed] Starting idempotent database seed from demo_cohort_v1.csv...');
   await connectDB();
 
-  // Clear existing collections for a clean, deterministic seed state
   await Promise.all([
     User.deleteMany({}),
     Trial.deleteMany({}),
@@ -46,7 +89,6 @@ async function seed() {
     AuditLog.deleteMany({}),
     Settings.deleteMany({}),
   ]);
-
   console.log('[Seed] Cleared collections.');
 
   // --- 1. Global Settings ---
@@ -70,9 +112,34 @@ async function seed() {
       mediumMax: 0.60,
     },
   });
-  console.log('[Seed] Created Settings.');
 
-  // --- 2. Seed Trials ---
+  // --- 2. Users (5 deck roles + 3 legacy roles, created before trials so trials carry createdBy) ---
+  const pAdmin = await bcrypt.hash(process.env.SEED_ADMIN_PASSWORD || 'Admin@NexTrial2026!', 12);
+  const pPi = await bcrypt.hash(process.env.SEED_PI_PASSWORD || 'PrincipalInv@NexTrial2026!', 12);
+  const pCoord = await bcrypt.hash(process.env.SEED_COORDINATOR_PASSWORD || 'Coordinator@NexTrial2026!', 12);
+  const pInvest = await bcrypt.hash(process.env.SEED_INVESTIGATOR_PASSWORD || 'Investigator@NexTrial2026!', 12);
+  const pRecruit = await bcrypt.hash(process.env.SEED_RECRUITER_PASSWORD || 'Recruiter@NexTrial2026!', 12);
+  const pIec = await bcrypt.hash(process.env.SEED_IEC_PASSWORD || 'IECMember@NexTrial2026!', 12);
+  const pPv = await bcrypt.hash(process.env.SEED_PV_PASSWORD || 'PVOfficer@NexTrial2026!', 12);
+  const pDsmb = await bcrypt.hash(process.env.SEED_DSMB_PASSWORD || 'DSMBReviewer@NexTrial2026!', 12);
+
+  const users = await User.create([
+    { name: 'Dr. Rajesh Sharma', email: 'admin@nextrial.org', passwordHash: pAdmin, role: 'admin', isActive: true, mustChangePassword: false },
+    { name: 'Prof. Dr. Meera Kulkarni (PI)', email: 'pi@nextrial.org', passwordHash: pPi, role: 'pi', isActive: true, mustChangePassword: false },
+    { name: 'Pooja Verma (Coordinator)', email: 'coordinator@nextrial.org', passwordHash: pCoord, role: 'coordinator', isActive: true, mustChangePassword: false },
+    { name: 'Dr. Arvind Joshi (Investigator)', email: 'investigator@nextrial.org', passwordHash: pInvest, role: 'investigator', isActive: true, mustChangePassword: false },
+    { name: 'RohanPatel (Recruiter)', email: 'recruiter@nextrial.org', passwordHash: pRecruit, role: 'recruiter', isActive: true, mustChangePassword: false },
+    { name: 'Dr. Sunita Deshmukh (IEC)', email: 'iec@nextrial.org', passwordHash: pIec, role: 'iec_member', isActive: true, mustChangePassword: false },
+    { name: 'Dr. Vikram Malhotra (PV)', email: 'pvofficer@nextrial.org', passwordHash: pPv, role: 'pv_officer', isActive: true, mustChangePassword: false },
+    { name: 'Dr. Ananya Ray (DSMB)', email: 'dsmb@nextrial.org', passwordHash: pDsmb, role: 'dsmb', isActive: true, mustChangePassword: false },
+  ]);
+
+  const adminUser = users[0];
+  const piUser = users[1];
+  const coordinatorUser = users[2];
+  const investigatorUser = users[3];
+
+  // --- 3. Seed 3 Trials ---
   const standardVisits = [
     { visitNo: 1, name: 'Screening & Baseline', dayOffset: 0, windowDays: 2 },
     { visitNo: 2, name: 'Randomization & Day 14 Check', dayOffset: 14, windowDays: 3 },
@@ -94,20 +161,16 @@ async function seed() {
     targetEnrollment: 150,
     status: 'Active',
     protocolVersion: '2.1',
-    startDate: new Date(Date.now() - 65 * 24 * 60 * 60 * 1000), // 65 days ago
-    endDate: new Date(Date.now() + 115 * 24 * 60 * 60 * 1000),
-    expectedEnrollmentDate: new Date(Date.now() + 45 * 24 * 60 * 60 * 1000),
-    ctri: {
-      number: 'CTRI/2026/03/048123',
-      registeredAt: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000),
-      prospective: true,
-    },
+    startDate: new Date(Date.now() - 80 * 24 * 60 * 60 * 1000),
+    endDate: new Date(Date.now() + 100 * 24 * 60 * 60 * 1000),
+    expectedEnrollmentDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+    ctri: { number: 'CTRI/2026/03/048123', registeredAt: new Date(Date.now() - 100 * 24 * 60 * 60 * 1000), prospective: true },
     visitSchedule: standardVisits,
+    createdBy: piUser._id,
     milestones: [
       { name: 'Protocol Finalization', dueDate: new Date(Date.now() - 120 * 24 * 60 * 60 * 1000), doneAt: new Date(Date.now() - 118 * 24 * 60 * 60 * 1000) },
       { name: 'IEC Approval Secured', dueDate: new Date(Date.now() - 95 * 24 * 60 * 60 * 1000), doneAt: new Date(Date.now() - 92 * 24 * 60 * 60 * 1000) },
-      { name: 'First Participant In', dueDate: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000), doneAt: new Date(Date.now() - 58 * 24 * 60 * 60 * 1000) },
-      { name: '50% Enrollment Milestone', dueDate: new Date(Date.now() + 20 * 24 * 60 * 60 * 1000), doneAt: null },
+      { name: 'First Participant In', dueDate: new Date(Date.now() - 75 * 24 * 60 * 60 * 1000), doneAt: new Date(Date.now() - 74 * 24 * 60 * 60 * 1000) },
     ],
   });
 
@@ -121,18 +184,15 @@ async function seed() {
     targetEnrollment: 120,
     status: 'CTRI Registered',
     protocolVersion: '1.4',
-    startDate: new Date(Date.now() - 40 * 24 * 60 * 60 * 1000),
-    endDate: new Date(Date.now() + 140 * 24 * 60 * 60 * 1000),
-    expectedEnrollmentDate: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000),
-    ctri: {
-      number: 'CTRI/2026/01/045890',
-      registeredAt: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000),
-      prospective: true,
-    },
+    startDate: new Date(Date.now() - 65 * 24 * 60 * 60 * 1000),
+    endDate: new Date(Date.now() + 115 * 24 * 60 * 60 * 1000),
+    expectedEnrollmentDate: new Date(Date.now() + 45 * 24 * 60 * 60 * 1000),
+    ctri: { number: 'CTRI/2026/01/045890', registeredAt: new Date(Date.now() - 80 * 24 * 60 * 60 * 1000), prospective: true },
     visitSchedule: standardVisits,
+    createdBy: piUser._id,
     milestones: [
-      { name: 'IEC Approval Secured', dueDate: new Date(Date.now() - 70 * 24 * 60 * 60 * 1000), doneAt: new Date(Date.now() - 65 * 24 * 60 * 60 * 1000) },
-      { name: 'CTRI Clearance', dueDate: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000), doneAt: new Date(Date.now() - 59 * 24 * 60 * 60 * 1000) },
+      { name: 'IEC Approval Secured', dueDate: new Date(Date.now() - 85 * 24 * 60 * 60 * 1000), doneAt: new Date(Date.now() - 82 * 24 * 60 * 60 * 1000) },
+      { name: 'CTRI Clearance', dueDate: new Date(Date.now() - 80 * 24 * 60 * 60 * 1000), doneAt: new Date(Date.now() - 78 * 24 * 60 * 60 * 1000) },
     ],
   });
 
@@ -148,12 +208,9 @@ async function seed() {
     protocolVersion: '1.0',
     startDate: null,
     endDate: null,
-    ctri: {
-      number: null,
-      registeredAt: null,
-      prospective: true,
-    },
+    ctri: { number: null, registeredAt: null, prospective: true },
     visitSchedule: standardVisits,
+    createdBy: piUser._id,
     milestones: [
       { name: 'Protocol Submission to Ethics Committee', dueDate: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000), doneAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) },
       { name: 'Anticipated IEC Decision', dueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000), doneAt: null },
@@ -161,187 +218,114 @@ async function seed() {
   });
 
   const trialIds = [trial1._id, trial2._id, trial3._id];
-  console.log('[Seed] Created 3 Trials.');
+  await User.updateMany({}, { $set: { assignedTrials: trialIds } });
 
-  // --- 3. Ethics Approvals ---
-  // Trial 1: Active approval valid for 180 more days
-  await EthicsApproval.create({
-    trialId: trial1._id,
-    committeeName: 'All India Institute of Ayurveda Institutional Ethics Committee (AIIA-IEC)',
-    approvalNo: 'AIIA-IEC/2025/11/089',
-    type: 'initial',
-    approvedAt: new Date(Date.now() - 92 * 24 * 60 * 60 * 1000),
-    validUntil: new Date(Date.now() + 180 * 24 * 60 * 60 * 1000),
-    status: 'Active',
-    notes: 'Initial protocol version 2.1 approved with informed consent template.',
-  });
-
-  // Trial 2: Ethics approval EXPIRING IN 22 DAYS (triggers IEC_EXPIRY_WARNING alert!)
-  await EthicsApproval.create({
-    trialId: trial2._id,
-    committeeName: 'Institutional Ethics Committee for Clinical Research (IECCR Indore)',
-    approvalNo: 'IECCR-2025-06-034',
-    type: 'initial',
-    approvedAt: new Date(Date.now() - 340 * 24 * 60 * 60 * 1000),
-    validUntil: new Date(Date.now() + 22 * 24 * 60 * 60 * 1000), // Expiring in 22 days!
-    status: 'Active',
-    notes: 'Continuing review submission required before expiry.',
-  });
-
-  console.log('[Seed] Created Ethics Approvals (including 1 expiring soon).');
-
-  // --- 4. Users (1 per role, bcrypt cost 12) ---
-  const pAdmin = await bcrypt.hash(process.env.SEED_ADMIN_PASSWORD || 'Admin@NexTrial2026!', 12);
-  const pCoord = await bcrypt.hash(process.env.SEED_COORDINATOR_PASSWORD || 'Coordinator@NexTrial2026!', 12);
-  const pInvest = await bcrypt.hash(process.env.SEED_INVESTIGATOR_PASSWORD || 'Investigator@NexTrial2026!', 12);
-  const pIec = await bcrypt.hash(process.env.SEED_IEC_PASSWORD || 'IECMember@NexTrial2026!', 12);
-  const pPv = await bcrypt.hash(process.env.SEED_PV_PASSWORD || 'PVOfficer@NexTrial2026!', 12);
-  const pDsmb = await bcrypt.hash(process.env.SEED_DSMB_PASSWORD || 'DSMBReviewer@NexTrial2026!', 12);
-
-  const users = await User.create([
+  // Ethics Approvals (including 1 expiring in 22 days)
+  await EthicsApproval.create([
     {
-      name: 'Dr. Rajesh Sharma',
-      email: 'admin@nextrial.org',
-      passwordHash: pAdmin,
-      role: 'admin',
-      assignedTrials: trialIds,
-      isActive: true,
-      mustChangePassword: false,
+      trialId: trial1._id,
+      committeeName: 'All India Institute of Ayurveda Institutional Ethics Committee (AIIA-IEC)',
+      approvalNo: 'AIIA-IEC/2025/11/089',
+      type: 'initial',
+      approvedAt: new Date(Date.now() - 92 * 24 * 60 * 60 * 1000),
+      validUntil: new Date(Date.now() + 180 * 24 * 60 * 60 * 1000),
+      status: 'Active',
+      notes: 'Initial protocol version 2.1 approved.',
     },
     {
-      name: 'Pooja Verma (Clinical Coordinator)',
-      email: 'coordinator@nextrial.org',
-      passwordHash: pCoord,
-      role: 'coordinator',
-      assignedTrials: trialIds,
-      isActive: true,
-      mustChangePassword: false,
-    },
-    {
-      name: 'Prof. Dr. Arvind Joshi (Principal Investigator)',
-      email: 'investigator@nextrial.org',
-      passwordHash: pInvest,
-      role: 'investigator',
-      assignedTrials: trialIds,
-      isActive: true,
-      mustChangePassword: false,
-    },
-    {
-      name: 'Dr. Sunita Deshmukh (IEC Member)',
-      email: 'iec@nextrial.org',
-      passwordHash: pIec,
-      role: 'iec_member',
-      assignedTrials: trialIds,
-      isActive: true,
-      mustChangePassword: false,
-    },
-    {
-      name: 'Dr. Vikram Malhotra (PV Safety Officer)',
-      email: 'pvofficer@nextrial.org',
-      passwordHash: pPv,
-      role: 'pv_officer',
-      assignedTrials: trialIds,
-      isActive: true,
-      mustChangePassword: false,
-    },
-    {
-      name: 'Dr. Ananya Ray (DSMB Chair)',
-      email: 'dsmb@nextrial.org',
-      passwordHash: pDsmb,
-      role: 'dsmb',
-      assignedTrials: trialIds,
-      isActive: true,
-      mustChangePassword: false,
+      trialId: trial2._id,
+      committeeName: 'Institutional Ethics Committee for Clinical Research (IECCR Indore)',
+      approvalNo: 'IECCR-2025-06-034',
+      type: 'initial',
+      approvedAt: new Date(Date.now() - 340 * 24 * 60 * 60 * 1000),
+      validUntil: new Date(Date.now() + 22 * 24 * 60 * 60 * 1000),
+      status: 'Active',
+      notes: 'Continuing review submission required before expiry.',
     },
   ]);
-  console.log('[Seed] Created 6 role users.');
 
-  const adminUser = users[0];
-  const investigatorUser = users[2];
-  const coordinatorUser = users[1];
+  // --- 4. Load 300 Participants from demo_cohort_v1.csv (NEVER training rows!) ---
+  const demoCsvPath = path.resolve(__dirname, '../../ml-service/data/demo_cohort_v1.csv');
+  const demoRows = parseDemoCohortCsv(demoCsvPath);
+  console.log(`[Seed] Loaded ${demoRows.length} rows from demo_cohort_v1.csv`);
 
-  // --- 5. Generate ~300 Synthetic Participants ---
-  // Distribution: Trial 1 = 150, Trial 2 = 110, Trial 3 = 40
-  console.log('[Seed] Synthesizing ~300 realistic clinical trial participants with Ayurvedic profiles...');
-
-  const trialConfigs = [
-    { trial: trial1, count: 150, prefix: 'NT01', formulation: 'Yogaraja Guggulu', diag: 'Sandhivata (Osteoarthritis)' },
-    { trial: trial2, count: 110, prefix: 'NT02', formulation: 'Nishamalaki Kwatha', diag: 'Madhumeha (Type 2 Diabetes)' },
-    { trial: trial3, count: 40, prefix: 'NT03', formulation: 'Simhanada Guggulu', diag: 'Amavata (Rheumatoid Arthritis)' },
+  const trialSlices = [
+    { trial: trial1, start: 0, count: 150, prefix: 'NT01', formulation: 'Yogaraja Guggulu', diag: 'Sandhivata (Osteoarthritis)' },
+    { trial: trial2, start: 150, count: 110, prefix: 'NT02', formulation: 'Nishamalaki Kwatha', diag: 'Madhumeha (Type 2 Diabetes)' },
+    { trial: trial3, start: 260, count: 40, prefix: 'NT03', formulation: 'Simhanada Guggulu', diag: 'Amavata (Rheumatoid Arthritis)' },
   ];
 
-  const allParticipants = [];
-  const allVisits = [];
-  const allConsents = [];
+  const participantDocs = [];
+  const rowBySubjectId = new Map();
 
-  for (const tc of trialConfigs) {
-    const trial = tc.trial;
-    const isPendingTrial = trial.status === 'IEC Pending';
+  for (const slice of trialSlices) {
+    const isPendingTrial = slice.trial.status === 'IEC Pending';
+    for (let j = 0; j < slice.count; j++) {
+      const row = demoRows[slice.start + j];
+      const subjectId = `${slice.prefix}-${String(j + 1).padStart(4, '0')}`;
+      rowBySubjectId.set(subjectId, row);
 
-    for (let i = 1; i <= tc.count; i++) {
-      const subjectId = `${tc.prefix}-${String(i).padStart(4, '0')}`;
-      const age = Math.floor(22 + Math.random() * 52); // 22 to 74
-      const sex = Math.random() > 0.49 ? 'Female' : 'Male';
-      // Lognormal-ish distance
-      const distanceKm = Number((Math.exp(Math.random() * 2.2) * 2.5).toFixed(1));
+      // Spread enrollment across last ~90 days for real participantTrends curves
+      const daysAgo = isPendingTrial ? null : 36 + ((j * 53) % 55);
+      const enrolledAt = daysAgo ? new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000) : null;
 
-      // Prakriti and Dosha
-      const prakriti = PRAKRITIS[Math.floor(Math.random() * PRAKRITIS.length)];
-      const doshas = [DOSHA_IMBALANCES[Math.floor(Math.random() * DOSHA_IMBALANCES.length)]];
-      if (Math.random() > 0.6) doshas.push(DOSHA_IMBALANCES[Math.floor(Math.random() * DOSHA_IMBALANCES.length)]);
-
-      // Status distribution
-      let status = 'Active';
-      if (isPendingTrial) {
-        status = 'Screened';
-      } else {
-        const rand = Math.random();
-        if (rand < 0.12) status = 'Completed';
-        else if (rand < 0.20) status = 'Withdrawn';
-        else if (rand < 0.24) status = 'Lost to follow-up';
-        else if (rand < 0.30) status = 'Enrolled';
-        else status = 'Active';
+      let status = 'Screened';
+      if (!isPendingTrial) {
+        if (row.dropped_out === 1) {
+          status = j % 3 === 0 ? 'Lost to follow-up' : 'Withdrawn';
+        } else {
+          status = daysAgo >= 90 ? 'Completed' : 'Active';
+        }
       }
 
-      const enrolledDaysAgo = isPendingTrial ? null : Math.floor(10 + Math.random() * 55);
-      const enrolledAt = enrolledDaysAgo ? new Date(Date.now() - enrolledDaysAgo * 24 * 60 * 60 * 1000) : null;
-      const consentStatus = isPendingTrial ? 'Pending' : (status === 'Withdrawn' && Math.random() > 0.5 ? 'Withdrawn' : 'Signed');
+      const consentStatus = isPendingTrial ? 'Pending' : status === 'Withdrawn' && j % 2 === 0 ? 'Withdrawn' : 'Signed';
 
-      const participantDoc = {
-        trialId: trial._id,
+      participantDocs.push({
+        trialId: slice.trial._id,
         subjectId,
-        age,
-        sex,
-        distanceKm,
+        age: Math.round(row.age),
+        sex: genderToSex(row.gender),
+        distanceKm: row.distance_km,
         status,
-        arm: i % 2 === 0 ? 'Standard Ayurvedic Regimen' : 'Comparative Regimen',
+        arm: j % 2 === 0 ? 'Standard Ayurvedic Regimen' : 'Comparative Regimen',
         enrolledAt,
         consentStatus,
         ayurveda: {
-          prakriti,
-          doshaImbalance: [...new Set(doshas)],
-          ayurvedicDiagnosis: tc.diag,
-          biomedicalDiagnosis: trial.condition,
-          formulation: tc.formulation,
+          prakriti: row.prakriti.toLowerCase(),
+          doshaImbalance: [`${row.dosha} Vriddhi`],
+          ayurvedicDiagnosis: slice.diag,
+          biomedicalDiagnosis: slice.trial.condition,
+          formulation: slice.formulation,
           dosage: '500mg bid after meals',
           procedure: 'Oral administration with warm water / Sukoshna Jala',
           durationDays: 90,
         },
-        dropout: (status === 'Withdrawn' || status === 'Lost to follow-up') ? {
-          date: new Date(Date.now() - Math.floor(Math.random() * 20) * 24 * 60 * 60 * 1000),
-          reason: distanceKm > 50 ? 'Long travel distance and transportation difficulty' : 'Relocation / personal reasons',
-        } : null,
-      };
-
-      allParticipants.push(participantDoc);
+        dropout:
+          status === 'Withdrawn' || status === 'Lost to follow-up'
+            ? {
+                date: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000),
+                reason: row.distance_km > 40 ? 'Long travel distance and transit constraints' : 'Personal / scheduling constraints',
+              }
+            : null,
+      });
     }
   }
 
-  const insertedParticipants = await Participant.insertMany(allParticipants);
-  console.log(`[Seed] Inserted ${insertedParticipants.length} participants.`);
+  const insertedParticipants = await Participant.insertMany(participantDocs);
+  console.log(`[Seed] Inserted ${insertedParticipants.length} participants from demo_cohort_v1.csv.`);
 
-  // --- 6. Visits & Consents Generation ---
+  // --- 5. Consents, Visits, and Adverse Events strictly consistent with CSV features ---
+  const allConsents = [];
+  const allVisits = [];
+  const allAEs = [];
+  const visitsByParticipant = new Map();
+  const aesByParticipant = new Map();
+
   for (const p of insertedParticipants) {
+    const row = rowBySubjectId.get(p.subjectId);
+    const pVisits = [];
+    const pAEs = [];
+
     if (p.consentStatus === 'Signed') {
       allConsents.push({
         participantId: p._id,
@@ -354,34 +338,55 @@ async function seed() {
     }
 
     if (p.enrolledAt) {
-      const baseDate = p.enrolledAt;
-      standardVisits.forEach((vs, vIdx) => {
-        const scheduledDate = new Date(baseDate.getTime() + vs.dayOffset * 24 * 60 * 60 * 1000);
+      const baseMs = p.enrolledAt.getTime();
+      // Choose which visits among [1, 2, 3] are Missed to match row.missed_visits exactly.
+      // Put misses on Visit 1 & 2 first so Visit 3 remains Completed whenever missed_visits < 3.
+      const missedSet = new Set();
+      if (row.missed_visits === 1) missedSet.add(2);
+      else if (row.missed_visits === 2) {
+        missedSet.add(1);
+        missedSet.add(2);
+      } else if (row.missed_visits >= 3) {
+        missedSet.add(1);
+        missedSet.add(2);
+        missedSet.add(3);
+      }
+
+      // Check if compliance requires one attended early visit to be Out-of-window
+      const attendedEarly = 3 - missedSet.size;
+      const maxAttendedPct = (attendedEarly / 3) * 100;
+      const makeOneOutOfWindow = attendedEarly > 0 && row.visit_compliance_pct < maxAttendedPct - 8;
+
+      let outAssigned = false;
+      for (const vs of standardVisits) {
+        const scheduledDate = new Date(baseMs + vs.dayOffset * 24 * 60 * 60 * 1000);
         const windowStart = new Date(scheduledDate.getTime() - vs.windowDays * 24 * 60 * 60 * 1000);
         const windowEnd = new Date(scheduledDate.getTime() + vs.windowDays * 24 * 60 * 60 * 1000);
 
         let vStatus = 'Scheduled';
         let actualDate = null;
 
-        if (scheduledDate < new Date()) {
-          // In the past
-          if (p.status === 'Withdrawn' && vIdx >= 3) {
+        if (vs.visitNo <= 3) {
+          if (missedSet.has(vs.visitNo)) {
+            vStatus = 'Missed';
+          } else if (makeOneOutOfWindow && !outAssigned && vs.visitNo !== 3) {
+            vStatus = 'Out-of-window';
+            actualDate = new Date(scheduledDate.getTime() + (vs.windowDays + 2) * 24 * 60 * 60 * 1000);
+            outAssigned = true;
+          } else {
+            vStatus = 'Completed';
+            actualDate = scheduledDate;
+          }
+        } else if (scheduledDate < new Date()) {
+          if (row.dropped_out === 1) {
             vStatus = 'Missed';
           } else {
-            const rand = Math.random();
-            if (rand < 0.78) {
-              vStatus = 'Completed';
-              actualDate = scheduledDate;
-            } else if (rand < 0.90) {
-              vStatus = 'Out-of-window';
-              actualDate = new Date(scheduledDate.getTime() + (vs.windowDays + 2) * 24 * 60 * 60 * 1000);
-            } else {
-              vStatus = 'Missed';
-            }
+            vStatus = 'Completed';
+            actualDate = scheduledDate;
           }
         }
 
-        allVisits.push({
+        const vDoc = {
           participantId: p._id,
           trialId: p.trialId,
           visitNo: vs.visitNo,
@@ -391,152 +396,105 @@ async function seed() {
           windowEnd,
           actualDate,
           status: vStatus,
-          vitalSigns: vStatus === 'Completed' ? {
-            systolicBp: Math.floor(118 + Math.random() * 20),
-            diastolicBp: Math.floor(74 + Math.random() * 14),
-            pulse: Math.floor(68 + Math.random() * 16),
-            temperatureC: 36.8,
-            weightKg: Math.floor(58 + Math.random() * 22),
-          } : undefined,
-          ayurvedicAssessments: vStatus === 'Completed' ? {
-            doshaAggravationObserved: Math.random() > 0.7,
-            digestiveFireAgni: Math.random() > 0.5 ? 'Sama' : 'Manda',
-            bowelHabitsKostha: 'Madhya',
-          } : undefined,
-        });
-      });
+        };
+        allVisits.push(vDoc);
+        pVisits.push(vDoc);
+      }
+
+      // Generate ae_count Adverse Events on or before Visit 3 (day +21) with exact ae_max_severity
+      const v3Visit = pVisits.find((v) => v.visitNo === 3);
+      const v3Date = v3Visit ? v3Visit.scheduledDate : new Date(baseMs + 28 * 24 * 60 * 60 * 1000);
+
+      for (let k = 0; k < row.ae_count; k++) {
+        const sevCode = k === 0 ? row.ae_max_severity : Math.min(row.ae_max_severity, 1);
+        const sevLabel = severityCodeToLabel(sevCode);
+        const onsetDate = new Date(baseMs + (5 + k * 4) * 24 * 60 * 60 * 1000);
+        const boundedOnset = onsetDate > v3Date ? v3Date : onsetDate;
+
+        const aeDoc = {
+          participantId: p._id,
+          trialId: p.trialId,
+          onsetDate: boundedOnset,
+          reportedAt: new Date(boundedOnset.getTime() + 6 * 60 * 60 * 1000),
+          verbatimTerm:
+            sevLabel === 'Severe'
+              ? 'Marked epigastric discomfort with nausea'
+              : sevLabel === 'Moderate'
+              ? 'Moderate dyspepsia following morning dose'
+              : 'Mild transient gastric irritation',
+          coded: {
+            soc: 'Gastrointestinal disorders',
+            pt: sevLabel === 'Mild' ? 'Gastric irritation' : 'Dyspepsia',
+            code: 'DEMO-10013946',
+            dictionaryVersion: 'DEMO-MedDRA-v1',
+          },
+          severity: sevLabel,
+          serious: false,
+          causality: 'Possible',
+          expected: sevLabel === 'Mild',
+          outcome: 'Recovered',
+          actionTaken: sevLabel === 'Moderate' ? 'Dose Reduced' : 'None',
+          suspectedFormulation: p.ayurveda.formulation,
+          status: 'Closed',
+        };
+        allAEs.push(aeDoc);
+        pAEs.push(aeDoc);
+      }
     }
+
+    visitsByParticipant.set(p._id.toString(), pVisits);
+    aesByParticipant.set(p._id.toString(), pAEs);
   }
 
   await Consent.insertMany(allConsents);
   await Visit.insertMany(allVisits);
-  console.log(`[Seed] Inserted ${allConsents.length} Consents and ${allVisits.length} Visits.`);
 
-  // --- 7. Adverse Events (~60 total, including 5 Serious AEs) ---
-  console.log('[Seed] Seeding ~60 Adverse Events with MedDRA demo coding & 5 SAEs...');
-
-  const activeParticipants = insertedParticipants.filter(p => p.enrolledAt !== null);
-  const allAEs = [];
-
-  const commonAETerms = [
-    { term: 'Mild gastric discomfort after morning dose', soc: 'Gastrointestinal disorders', pt: 'Gastric irritation', code: 'DEMO-10017849', sev: 'Mild' },
-    { term: 'Epigastric burning sensation', soc: 'Gastrointestinal disorders', pt: 'Dyspepsia', code: 'DEMO-10013946', sev: 'Moderate' },
-    { term: 'Intermittent nausea', soc: 'Gastrointestinal disorders', pt: 'Nausea', code: 'DEMO-10028813', sev: 'Mild' },
-    { term: 'Loose stools / diarrhoea for 2 days', soc: 'Gastrointestinal disorders', pt: 'Diarrhoea', code: 'DEMO-10012735', sev: 'Mild' },
-    { term: 'Pruritic rash on upper arms', soc: 'Skin and subcutaneous tissue disorders', pt: 'Pruritus', code: 'DEMO-10037087', sev: 'Moderate' },
-    { term: 'Frontal tension headache', soc: 'Nervous system disorders', pt: 'Headache', code: 'DEMO-10019211', sev: 'Mild' },
-    { term: 'Joint stiffness in morning hours', soc: 'Musculoskeletal and connective tissue disorders', pt: 'Joint stiffness', code: 'DEMO-10023226', sev: 'Mild' },
-    { term: 'Mild bilateral ankle oedema', soc: 'General disorders and administration site conditions', pt: 'Oedema peripheral', code: 'DEMO-10030095', sev: 'Moderate' },
-    { term: 'Fatigue and lethargy', soc: 'General disorders and administration site conditions', pt: 'Fatigue', code: 'DEMO-10016256', sev: 'Mild' },
-  ];
-
-  // 55 Non-serious AEs
-  for (let i = 0; i < 55; i++) {
-    const p = activeParticipants[i % activeParticipants.length];
-    const template = commonAETerms[i % commonAETerms.length];
-    const onsetDate = new Date(Date.now() - Math.floor(5 + Math.random() * 35) * 24 * 60 * 60 * 1000);
-
-    allAEs.push({
-      participantId: p._id,
-      trialId: p.trialId,
-      onsetDate,
-      reportedAt: new Date(onsetDate.getTime() + 12 * 60 * 60 * 1000),
-      verbatimTerm: template.term,
-      coded: {
-        soc: template.soc,
-        pt: template.pt,
-        code: template.code,
-        dictionaryVersion: 'DEMO-MedDRA-v1',
-      },
-      severity: template.sev,
-      serious: false,
-      causality: i % 3 === 0 ? 'Probable' : (i % 3 === 1 ? 'Possible' : 'Unlikely'),
-      expected: template.sev === 'Mild',
-      outcome: 'Recovered',
-      actionTaken: template.sev === 'Moderate' ? 'Dose Reduced' : 'None',
-      suspectedFormulation: p.ayurveda.formulation,
-      status: 'Closed',
-    });
-  }
-
-  // 5 Serious Adverse Events (SAE)
-  const saeTemplates = [
-    // SAE 1: Trial 1, Reported 10 hours ago -> 24h CLOCK ACTIVE!
+  // Add 3 pending/historical Serious Adverse Events for active safety clock demonstrations
+  const activeEnrolled = insertedParticipants.filter((p) => p.enrolledAt !== null);
+  const saeDemos = [
     {
       trialId: trial1._id,
-      participantId: activeParticipants[2]._id,
-      verbatimTerm: 'Acute upper gastrointestinal haemorrhage requiring emergency hospitalization',
+      participantId: activeEnrolled[2]._id,
+      verbatimTerm: 'Acute upper gastrointestinal haemorrhage requiring hospitalization',
       soc: 'Gastrointestinal disorders',
       pt: 'Gastric ulcer haemorrhage',
       code: 'DEMO-10017865',
-      criteria: ['Hospitalization / Prolongation', 'Other Medically Important Event'],
+      criteria: ['Hospitalization / Prolongation'],
       hoursAgo: 10,
-      reportedToIec: null, // PENDING! Clocks ticking!
+      reportedToIec: null,
     },
-    // SAE 2: Trial 1, Reported 18 hours ago -> 24h CLOCK ACTIVE!
     {
       trialId: trial1._id,
-      participantId: activeParticipants[7]._id,
-      verbatimTerm: 'Severe anaphylactic reaction with acute dyspnoea and facial angioedema',
+      participantId: activeEnrolled[7]._id,
+      verbatimTerm: 'Severe hypersensitivity reaction with dyspnoea',
       soc: 'Respiratory, thoracic and mediastinal disorders',
       pt: 'Dyspnoea',
       code: 'DEMO-10013968',
       criteria: ['Life-threatening', 'Hospitalization / Prolongation'],
       hoursAgo: 18,
-      reportedToIec: null, // PENDING!
+      reportedToIec: null,
     },
-    // SAE 3: Trial 2, Reported 5 days ago, Reported to IEC within window
     {
       trialId: trial2._id,
-      participantId: activeParticipants[25]._id,
-      verbatimTerm: 'Severe symptomatic hypoglycaemia with loss of consciousness',
+      participantId: activeEnrolled[160] ? activeEnrolled[160]._id : activeEnrolled[25]._id,
+      verbatimTerm: 'Severe hypoglycaemia requiring observation',
       soc: 'Metabolism and nutrition disorders',
       pt: 'Hypoglycaemia',
       code: 'DEMO-10020993',
       criteria: ['Hospitalization / Prolongation'],
       hoursAgo: 120,
-      reportedToIec: new Date(Date.now() - 110 * 60 * 60 * 1000), // Reported within 10h
-    },
-    // SAE 4: Trial 1, Resolved 20 days ago
-    {
-      trialId: trial1._id,
-      participantId: activeParticipants[35]._id,
-      verbatimTerm: 'Exacerbation of osteoarthritis requiring arthroscopic knee intervention',
-      soc: 'Musculoskeletal and connective tissue disorders',
-      pt: 'Osteoarthritis worsening',
-      code: 'DEMO-10031174',
-      criteria: ['Hospitalization / Prolongation'],
-      hoursAgo: 480,
-      reportedToIec: new Date(Date.now() - 470 * 60 * 60 * 1000),
-    },
-    // SAE 5: Trial 2, Resolved 30 days ago
-    {
-      trialId: trial2._id,
-      participantId: activeParticipants[42]._id,
-      verbatimTerm: 'Transient ischemic attack with unilateral limb weakness',
-      soc: 'Nervous system disorders',
-      pt: 'Syncope',
-      code: 'DEMO-10042772',
-      criteria: ['Life-threatening'],
-      hoursAgo: 720,
-      reportedToIec: new Date(Date.now() - 710 * 60 * 60 * 1000),
+      reportedToIec: new Date(Date.now() - 110 * 60 * 60 * 1000),
     },
   ];
-
-  for (const st of saeTemplates) {
+  for (const st of saeDemos) {
     const reportedAt = new Date(Date.now() - st.hoursAgo * 60 * 60 * 1000);
     allAEs.push({
       participantId: st.participantId,
       trialId: st.trialId,
-      onsetDate: new Date(reportedAt.getTime() - 8 * 60 * 60 * 1000),
+      onsetDate: new Date(reportedAt.getTime() - 4 * 60 * 60 * 1000),
       reportedAt,
       verbatimTerm: st.verbatimTerm,
-      coded: {
-        soc: st.soc,
-        pt: st.pt,
-        code: st.code,
-        dictionaryVersion: 'DEMO-MedDRA-v1',
-      },
+      coded: { soc: st.soc, pt: st.pt, code: st.code, dictionaryVersion: 'DEMO-MedDRA-v1' },
       severity: 'Severe',
       serious: true,
       seriousCriteria: st.criteria,
@@ -544,7 +502,7 @@ async function seed() {
       expected: false,
       outcome: st.hoursAgo > 100 ? 'Recovered' : 'Recovering',
       actionTaken: 'Drug Withdrawn',
-      suspectedFormulation: 'Yogaraja Guggulu / Nishamalaki Kwatha',
+      suspectedFormulation: 'Trial Regimen',
       status: st.reportedToIec ? 'Reported' : 'Open',
       deadlines: {
         initialDue: new Date(reportedAt.getTime() + 24 * 60 * 60 * 1000),
@@ -552,162 +510,111 @@ async function seed() {
       },
       reportedTo: {
         iec: st.reportedToIec,
-        licensingAuthority: st.reportedToIec ? new Date(st.reportedToIec.getTime() + 2 * 60 * 60 * 1000) : null,
+        licensingAuthority: st.reportedToIec,
         sponsor: st.reportedToIec,
       },
     });
   }
 
   await AdverseEvent.insertMany(allAEs);
-  console.log(`[Seed] Inserted ${allAEs.length} Adverse Events (including 5 SAEs).`);
+  console.log(`[Seed] Inserted ${allConsents.length} Consents, ${allVisits.length} Visits, ${allAEs.length} AEs.`);
 
-  // --- 8. Pre-computed ML Risk Predictions ---
-  console.log('[Seed] Seeding pre-computed risk predictions with SHAP attribution...');
-  const riskRecords = [];
+  // --- 6. Live ML Batch Inference at Seed Time (NEVER hard-coded!) ---
+  const eligible = activeEnrolled;
+  const featurePayloads = eligible.map((p) => {
+    const { features } = buildFeaturesFromRecords(
+      p,
+      visitsByParticipant.get(p._id.toString()) || [],
+      aesByParticipant.get(p._id.toString()) || []
+    );
+    return features;
+  });
 
-  for (let i = 0; i < activeParticipants.length; i++) {
-    const p = activeParticipants[i];
-    // Deterministic spread of low, medium, high risks
-    let prob, band, factors;
+  console.log(`[Seed] Calling live ML service /predict/batch for ${featurePayloads.length} demo_cohort_v1 participants...`);
+  const mlBatchRes = await MLClient.batchPredict(featurePayloads);
+  if (!mlBatchRes.available || !Array.isArray(mlBatchRes.data)) {
+    throw new Error('Live ML service must be running during seed so real predictions (no hard-coded risk values) are computed.');
+  }
 
-    if (p.distanceKm > 60 || p.status === 'Withdrawn') {
-      prob = Number((0.64 + Math.random() * 0.32).toFixed(4));
-      band = 'High';
-      factors = [
-        { feature: 'missed_visits_so_far', value: 2.0, contribution: 0.142, direction: 'Increases risk', label: 'Missed Visits' },
-        { feature: 'distance_km', value: p.distanceKm, contribution: 0.128, direction: 'Increases risk', label: 'Travel Distance' },
-        { feature: 'visit_compliance_pct', value: 65.0, contribution: 0.088, direction: 'Increases risk', label: 'Visit Compliance %' },
-      ];
-    } else if (p.distanceKm > 25 || i % 4 === 0) {
-      prob = Number((0.32 + Math.random() * 0.24).toFixed(4));
-      band = 'Medium';
-      factors = [
-        { feature: 'distance_km', value: p.distanceKm, contribution: 0.095, direction: 'Increases risk', label: 'Travel Distance' },
-        { feature: 'missed_visits_so_far', value: 1.0, contribution: 0.072, direction: 'Increases risk', label: 'Missed Visits' },
-        { feature: 'visit_compliance_pct', value: 82.0, contribution: -0.045, direction: 'Reduces risk', label: 'Visit Compliance %' },
-      ];
-    } else {
-      prob = Number((0.08 + Math.random() * 0.18).toFixed(4));
-      band = 'Low';
-      factors = [
-        { feature: 'visit_compliance_pct', value: 96.0, contribution: -0.112, direction: 'Reduces risk', label: 'Visit Compliance %' },
-        { feature: 'distance_km', value: p.distanceKm, contribution: 0.028, direction: 'Increases risk', label: 'Travel Distance' },
-        { feature: 'missed_visits_so_far', value: 0.0, contribution: -0.085, direction: 'Reduces risk', label: 'Missed Visits' },
-      ];
-    }
-
-    riskRecords.push({
+  const riskDocs = mlBatchRes.data.map((pred, idx) => {
+    const p = eligible[idx];
+    const features = featurePayloads[idx];
+    const norm = normalizePredictionPayload(pred, features);
+    return {
       participantId: p._id,
       trialId: p.trialId,
       asOfVisitNo: 3,
-      probability: prob,
-      band,
-      topFactors: factors,
-      suggestedActions: band === 'High'
-        ? ['Initiate immediate coordinator telephone outreach.', 'Evaluate trial travel assistance options.', 'Review concurrent AE severity.']
-        : (band === 'Medium'
-            ? ['Send appointment reminders 48h prior to Visit 4.', 'Verify transit convenience.']
-            : ['Maintain routine schedule.']),
-      modelVersion: 'v1.0-rf',
+      probability: norm.probability,
+      band: norm.band,
+      riskLevel: norm.band,
+      topFactors: norm.topFactors,
+      featuresSnapshot: features,
+      suggestedActions: norm.suggestedActions,
+      modelVersion: norm.modelVersion,
+      explanationMethod: norm.explanationMethod,
+      createdBy: piUser._id,
       computedAt: new Date(),
-    });
-  }
+    };
+  });
 
-  await RiskPrediction.insertMany(riskRecords);
-  console.log(`[Seed] Inserted ${riskRecords.length} Risk Predictions.`);
+  await RiskPrediction.insertMany(riskDocs);
+  const bandCounts = riskDocs.reduce((acc, r) => {
+    acc[r.band] = (acc[r.band] || 0) + 1;
+    return acc;
+  }, {});
+  console.log(`[Seed] Stored ${riskDocs.length} live ML RiskPredictions:`, bandCounts);
 
-  // --- 9. Protocol Deviations & Data Queries ---
+  // --- 7. Deviations & Queries ---
   await ProtocolDeviation.create([
     {
       trialId: trial1._id,
-      participantId: activeParticipants[4]._id,
+      participantId: activeEnrolled[4]._id,
       category: 'Visit Out of Window',
-      description: 'Visit 2 completed 6 days outside the allowable protocol window due to heavy monsoon rains.',
+      description: 'Visit 2 completed outside protocol window due to regional transit disruption.',
       severity: 'Minor',
       reportedBy: coordinatorUser._id,
-      correctiveAction: 'Rescheduled subsequent visit windows and issued transport guidance.',
+      correctiveAction: 'Rescheduled Visit 3 window and confirmed transit support.',
       status: 'Resolved',
       resolvedAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000),
-    },
-    {
-      trialId: trial1._id,
-      participantId: activeParticipants[12]._id,
-      category: 'Investigational Product Dosing',
-      description: 'Participant missed 4 doses of Yogaraja Guggulu over weekend festival.',
-      severity: 'Minor',
-      reportedBy: coordinatorUser._id,
-      correctiveAction: 'Pill count reconciled, patient re-counseled on regimen adherence.',
-      status: 'Reported',
-    },
-    {
-      trialId: trial2._id,
-      participantId: activeParticipants[30]._id,
-      category: 'Inclusion / Exclusion Criteria',
-      description: 'HbA1c level recorded at 10.4% exceeding 10.0% ceiling criteria.',
-      severity: 'Major',
-      reportedBy: investigatorUser._id,
-      correctiveAction: 'Subject placed on safety review with diabetologist consultation.',
-      status: 'Under Review',
     },
   ]);
 
   await DataQuery.create([
     {
       trialId: trial1._id,
-      participantId: activeParticipants[1]._id,
+      participantId: activeEnrolled[1]._id,
       field: 'ayurveda.dosage',
-      queryText: 'Discrepancy between CRFs: morning dose recorded as 500mg vs 1000mg in nursing log.',
+      queryText: 'Confirm morning Yogaraja Guggulu dosage vs nursing CRF.',
       status: 'Open',
-      raisedAt: new Date(Date.now() - 16 * 24 * 60 * 60 * 1000), // >14 days open -> OVERDUE QUERY!
+      raisedAt: new Date(Date.now() - 16 * 24 * 60 * 60 * 1000),
       dueAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
       raisedBy: investigatorUser._id,
     },
-    {
-      trialId: trial1._id,
-      participantId: activeParticipants[5]._id,
-      field: 'vitalSigns.systolicBp',
-      queryText: 'Blood pressure reading of 190/110 mmHg requires investigator re-confirmation.',
-      status: 'Answered',
-      raisedAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000),
-      dueAt: new Date(Date.now() + 6 * 24 * 60 * 60 * 1000),
-      raisedBy: coordinatorUser._id,
-      answeredAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
-      answeredBy: investigatorUser._id,
-      answerText: 'Re-checked via manual sphygmomanometer: 142/88 mmHg. Initial reading was transcription error.',
-    },
-    {
-      trialId: trial2._id,
-      participantId: activeParticipants[28]._id,
-      field: 'ayurveda.doshaImbalance',
-      queryText: 'Specify predominant dosha vriddhi sub-type for baseline stratification.',
-      status: 'Open',
-      raisedAt: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000),
-      dueAt: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000),
-      raisedBy: investigatorUser._id,
-    },
   ]);
-  console.log('[Seed] Created Protocol Deviations and Data Queries.');
 
-  // --- 10. Run Alert Audit Engine ---
+  // --- 8. Run Alerts Engine ---
   await AlertsService.runAlertChecks();
-  const alertCount = await Alert.countDocuments();
-  console.log(`[Seed] Alerts audit completed. Populated ${alertCount} system alerts.`);
 
-  // --- 11. Initial Audit Log Trail with Hash Chaining ---
+  // --- 9. Initial Hash-Chained Audit Log ---
   const initialAuditEntries = [
     { entity: 'Settings', entityId: settings._id, action: 'CREATE', desc: 'Default CTMS settings initialized' },
     { entity: 'Trial', entityId: trial1._id, action: 'CREATE', desc: 'Trial NT-KNEE-01 registered' },
     { entity: 'Trial', entityId: trial2._id, action: 'CREATE', desc: 'Trial NT-DIAB-02 registered' },
     { entity: 'Trial', entityId: trial3._id, action: 'CREATE', desc: 'Trial NT-ARTH-03 registered' },
-    { entity: 'EthicsApproval', entityId: trial1._id, action: 'CREATE', desc: 'Initial ethics approval recorded' },
   ];
 
-  let prevHash = 'GENESIS_HASH_NEXTRIAL_2026';
+  let prevHash = GENESIS_HASH;
   for (let idx = 0; idx < initialAuditEntries.length; idx++) {
     const entry = initialAuditEntries[idx];
     const at = new Date(Date.now() - (initialAuditEntries.length - idx) * 3600 * 1000);
-    const crypto = require('crypto');
-    const hash = crypto.createHash('sha256').update(`${adminUser._id}_${entry.entity}_${entry.entityId}_${entry.action}_${at.toISOString()}_${prevHash}`).digest('hex');
+    const hash = computeAuditHash({
+      who: adminUser._id,
+      entity: entry.entity,
+      entityId: entry.entityId.toString(),
+      action: entry.action,
+      at,
+      previousHash: prevHash,
+    });
 
     await AuditLog.create({
       who: adminUser._id,
@@ -719,31 +626,23 @@ async function seed() {
       before: null,
       after: { description: entry.desc },
       ipAddress: '127.0.0.1',
-      userAgent: 'NexTrial Seed Engine/1.0',
+      userAgent: 'NexTrial Seed Engine/2.0',
       at,
       previousHash: prevHash,
       hash,
     });
     prevHash = hash;
   }
-  console.log('[Seed] Created Hash-Chained Audit Logs.');
 
   console.log('\n======================================================');
-  console.log('✓ SEED COMPLETED SUCCESSFULLY!');
-  console.log('Credentials:');
-  console.log('  Admin:        admin@nextrial.org        / Admin@NexTrial2026!');
-  console.log('  Coordinator:  coordinator@nextrial.org  / Coordinator@NexTrial2026!');
-  console.log('  Investigator: investigator@nextrial.org / Investigator@NexTrial2026!');
-  console.log('  IEC Member:   iec@nextrial.org          / IECMember@NexTrial2026!');
-  console.log('  PV Officer:   pvofficer@nextrial.org    / PVOfficer@NexTrial2026!');
-  console.log('  DSMB:         dsmb@nextrial.org         / DSMBReviewer@NexTrial2026!');
+  console.log('SEED COMPLETED SUCCESSFULLY (from demo_cohort_v1.csv + live ML)');
   console.log('======================================================\n');
 
   await disconnectDB();
   process.exit(0);
 }
 
-seed().catch(err => {
+seed().catch((err) => {
   console.error('[Seed Error]', err);
   process.exit(1);
 });

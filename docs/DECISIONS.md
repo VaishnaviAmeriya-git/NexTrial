@@ -86,3 +86,31 @@ Bands:
 - $\ge 80$: **Green (Healthy)**
 - $60 - 79$: **Amber (Moderate Attention Required)**
 - $< 60$: **Red (Critical Risk)**
+
+---
+
+## 6. Dropout-Risk Model Refactor & Backend Integration Decisions
+
+### 6.1 Legacy ML Archival & Package Layout
+- Superseded Phase 0/prototype ML files (`app/main.py`, `config/generator.yaml`, `data/generate_synthetic.py`, `data/synthetic_trials_data.csv`, `train.py`, `model_card.md`, old `artifacts/*`) were preserved in git history via `git mv` into `ml-service/legacy/`.
+- The canonical ML package now lives under `ml-service/src/` (`generate_dataset.py`, `train.py`, `explain.py`, `generate_docs.py`, `api.py`), `ml-service/config/` (`generator.yaml`, `thresholds.yaml`), `ml-service/data/` (`synthetic_dropout_v1.csv`, `demo_cohort_v1.csv`, `data_dictionary.md`), `ml-service/artifacts/` (`model.pkl`, `model.sha256`, `metrics.json`, `feature_schema.json`, `thresholds.yaml`), and `ml-service/notebooks/NexTrial_RF_Training.ipynb`.
+- `ml-service/app/main.py` acts as a thin backward-compatible shim re-exporting `src.api:app`.
+- `/predict` accepts both the canonical 9-feature Visit-3 schema (`gender`, `prakriti`, `dosha`, `missed_visits`, ...) and legacy aliases (`sex`, `missed_visits_so_far`), and returns both `snake_case` and `camelCase` keys.
+
+### 6.2 Local vs. Docker Execution & Secrets
+- Docker CLI is not installed on the current Windows host (`docker` command not found), so local development services run via Node (`server/src/dev-db.js` persisting MongoDB 7.0 WiredTiger storage to `server/.db-data/`, `server/src/server.js`, `client/` Vite) and Python (`uvicorn src.api:app`).
+- `docker-compose.yml` was updated so the `ml` service is internal-only (`expose: ["8000"]` instead of publishing host port 8000), carries a `HEALTHCHECK`, and authenticates callers with `X-Internal-Key` (`ML_INTERNAL_KEY` in `.env` / `.env.example`).
+- Startup verifies `ml-service/artifacts/model.pkl` against `ml-service/artifacts/model.sha256` and refuses to serve unverified binaries.
+
+### 6.3 Role Extensions & Naming Differences vs. ER Diagram
+- **Roles**: Added Presentation 2 / Use-Case roles `pi` (Principal Investigator) and `recruiter` (Patient Recruiter) alongside existing P1 roles (`iec_member`, `pv_officer`, `dsmb`) in `User.js`, RBAC route guards, and `seed.js` for zero-breakage backward compatibility. `recruiter` is restricted strictly to participant screening/registration (`403` on all ML risk, AE, visit update, and trial edit routes). `investigator` receives `403` on trial-wide `POST /trials/:id/risk/refresh`.
+- **Naming Alignment**: Kept existing Mongoose collection and field names untouched rather than renaming:
+  - ER `Predictions` -> Mongoose model `RiskPrediction` (collection `riskpredictions`); `riskLevel` mirrors `band` (`Low` | `Medium` | `High`), plus `featuresSnapshot` and `createdBy`.
+  - ER `Trials.createdBy` -> added `createdBy` (`ObjectId` ref `User`) on `Trial` while preserving `assignedTrials[]` trial-access scoping.
+  - ER `Participant` demographics -> `Participant.sex` (`Male`/`Female`/`Other`) maps deterministically to ML `gender` (`M`/`F`/`Other`) inside `server/src/services/featureExtractor.js` (parity-tested via `tests/fixtures/feature_parity.json`).
+
+### 6.4 Minimum Frontend Adjustments
+- Kept existing UI design system, layout, and styling untouched.
+- Wired `DashboardPage.jsx` from static placeholders to live `GET /api/v1/trials/analytics/dashboard`.
+- Updated `AdminPage.jsx` ML Model Card to read `model_version` and `headline_metrics` from `GET /api/v1/ml/model-info`.
+- Updated `PageFrame.jsx`, `TrialsListPage.jsx`, `TrialDetailPage.jsx`, `ParticipantDetailPage.jsx`, and `RiskCard.jsx` minimally for `pi`/`recruiter` menu/action visibility, HTTP `409` pre-Visit-3 notices, and `status: "unavailable"` fallback rendering.

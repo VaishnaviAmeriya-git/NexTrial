@@ -37,8 +37,10 @@ async function runTests() {
   // 1. Roles Login Test
   const roles = [
     { email: 'admin@nextrial.org', role: 'admin', password: 'Admin@NexTrial2026!' },
+    { email: 'pi@nextrial.org', role: 'pi', password: 'PrincipalInv@NexTrial2026!' },
     { email: 'coordinator@nextrial.org', role: 'coordinator', password: 'Coordinator@NexTrial2026!' },
     { email: 'investigator@nextrial.org', role: 'investigator', password: 'Investigator@NexTrial2026!' },
+    { email: 'recruiter@nextrial.org', role: 'recruiter', password: 'Recruiter@NexTrial2026!' },
     { email: 'iec@nextrial.org', role: 'iec_member', password: 'IECMember@NexTrial2026!' },
     { email: 'pvofficer@nextrial.org', role: 'pv_officer', password: 'PVOfficer@NexTrial2026!' },
     { email: 'dsmb@nextrial.org', role: 'dsmb', password: 'DSMBReviewer@NexTrial2026!' },
@@ -73,7 +75,7 @@ async function runTests() {
     });
     assert.strictEqual(res.status, 200, `Expected 200 OK, got ${res.status}`);
     assert.ok(Array.isArray(res.data.data), 'res.data.data should be an array of users');
-    assert.strictEqual(res.data.data.length, 6, 'Should have 6 seeded users');
+    assert.strictEqual(res.data.data.length, 8, 'Should have 8 seeded users');
   });
 
   // 3. Trials List & Detail
@@ -167,35 +169,50 @@ async function runTests() {
     assert.strictEqual(consentRes.data.data.participant.consentStatus, 'Signed');
   });
 
-  // 7. Visits: Schedule & Completion
+  // 7. Visits: Schedule & Completion (complete Visits 1-3 for Visit-3 ML cutoff)
   let testVisitId = null;
-  await test('Visits: Retrieve auto-scheduled visits & mark visit 1 as Completed', async () => {
+  await test('Visits: Retrieve auto-scheduled visits, enforce 409 pre-Visit-3, and complete Visits 1-3', async () => {
     const visitsListRes = await req(`/participants/${testParticipantId}/visits`, {
       headers: { Authorization: `Bearer ${tokens['coordinator']}` },
     });
     assert.strictEqual(visitsListRes.status, 200);
     assert.ok(Array.isArray(visitsListRes.data.data));
-    assert.ok(visitsListRes.data.data.length > 0, 'Visits should have been automatically generated');
-    const firstVisit = visitsListRes.data.data[0];
-    testVisitId = firstVisit._id;
+    assert.ok(visitsListRes.data.data.length >= 3, 'Visits should have been automatically generated');
 
-    // Update status to Completed
-    const patchRes = await req(`/visits/${testVisitId}`, {
-      method: 'PATCH',
-      headers: { Authorization: `Bearer ${tokens['coordinator']}` },
-      body: JSON.stringify({
-        status: 'Completed',
-        actualDate: new Date().toISOString(),
-        notes: 'Subject attended on time; formulation compliance confirmed; pulse examination normal.',
-      }),
+    // Before Visit 3 is completed, risk endpoint must return 409
+    const preV3Risk = await req(`/participants/${testParticipantId}/risk`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokens['investigator']}` },
     });
-    assert.strictEqual(patchRes.status, 200);
-    assert.strictEqual(patchRes.data.data.status, 'Completed');
-    console.log(`       -> Visit 1 completed with clinical notes.`);
+    assert.strictEqual(preV3Risk.status, 409, `Expected 409 before Visit 3, got ${preV3Risk.status}`);
+
+    // Complete Visits 1, 2, 3
+    for (const vNo of [1, 2, 3]) {
+      const visitObj = visitsListRes.data.data.find(v => v.visitNo === vNo);
+      if (vNo === 1) testVisitId = visitObj._id;
+      const patchRes = await req(`/visits/${visitObj._id}`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${tokens['coordinator']}` },
+        body: JSON.stringify({
+          status: 'Completed',
+          actualDate: visitObj.scheduledDate,
+          notes: `Visit ${vNo} completed on schedule.`,
+        }),
+      });
+      assert.strictEqual(patchRes.status, 200);
+      assert.strictEqual(patchRes.data.data.status, 'Completed');
+    }
+    console.log(`       -> Visits 1-3 completed with clinical notes (409 verified before Visit 3).`);
   });
 
-  // 8. ML Dropout Risk Prediction with SHAP
-  await test('ML Service: Dropout risk inference with real SHAP attributions', async () => {
+  // 8. ML Dropout Risk Prediction with SHAP + Recruiter RBAC 403
+  await test('ML Service: Dropout risk inference with real SHAP attributions & Recruiter 403', async () => {
+    const recRes = await req(`/participants/${testParticipantId}/risk`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokens['recruiter']}` },
+    });
+    assert.strictEqual(recRes.status, 403, `Recruiter must be blocked with 403, got ${recRes.status}`);
+
     const res = await req(`/participants/${testParticipantId}/risk`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${tokens['investigator']}` },

@@ -619,8 +619,8 @@ paths:
           description: Query updated
 
   /participants/{id}/risk:
-    post:
-      summary: Compute participant dropout risk and SHAP explanation
+    get:
+      summary: Get latest dropout risk prediction and prediction history (pi, coordinator, investigator, admin)
       security:
         - bearerAuth: []
       parameters:
@@ -631,13 +631,30 @@ paths:
             type: string
       responses:
         '200':
-          description: Risk score and top factors
-        '503':
-          description: ML service unavailable (prediction unavailable)
+          description: Latest risk prediction and history array
+        '403':
+          description: Forbidden (recruiter or unauthorized trial)
+    post:
+      summary: Compute participant dropout risk and SHAP explanation at Visit 3 cutoff
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Risk score and top factors (or status=unavailable if ML offline)
+        '403':
+          description: Forbidden (recruiter)
+        '409':
+          description: Visit 3 not yet completed
 
   /trials/{id}/risk/refresh:
     post:
-      summary: Batch recompute dropout risk for all participants
+      summary: Batch recompute dropout risk for eligible participants (pi, coordinator, admin)
       security:
         - bearerAuth: []
       parameters:
@@ -649,6 +666,37 @@ paths:
       responses:
         '200':
           description: Batch recomputation complete
+        '403':
+          description: Forbidden (investigator and recruiter)
+
+  /trials/{id}/risk-summary:
+    get:
+      summary: Trial risk band counts (admin) plus high-risk worklist (pi, coordinator, investigator)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Risk band summary counts and optional worklist
+
+  /trials/analytics/dashboard:
+    get:
+      summary: Portfolio dashboard analytics (Trial Progress, Participant Trends, Dropout Risk distribution, THS)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: trialId
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Aggregated live dashboard analytics
 
   /ml/model-info:
     get:
@@ -729,7 +777,7 @@ paths:
 
   /audit:
     get:
-      summary: Retrieve system audit log trail (admin only)
+      summary: Retrieve system audit log trail and hash chain verification status (admin only)
       security:
         - bearerAuth: []
       parameters:
@@ -744,6 +792,15 @@ paths:
       responses:
         '200':
           description: Paginated audit logs
+
+  /audit/verify:
+    get:
+      summary: Verify full cryptographic SHA-256 hash chain across all audit log entries (admin only)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Hash chain verification result
 
 components:
   securitySchemes:
@@ -765,7 +822,7 @@ components:
           type: string
         role:
           type: string
-          enum: [admin, coordinator, investigator, iec_member, pv_officer, dsmb]
+          enum: [admin, pi, coordinator, investigator, recruiter, iec_member, pv_officer, dsmb]
         assignedTrials:
           type: array
           items:
