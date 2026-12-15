@@ -132,3 +132,6 @@ Bands:
 - **Safe Startup Seeding (`--if-empty`)**: `server/seed/seed.js` accepts `--if-empty`, skipping wipe+reseed when users and trials already exist. `scripts/start-demo.ps1` invokes `--if-empty` so participant edits persist across restarts, while `scripts/reset-demo.ps1` runs full reset.
 - **Persistent `.demo-data/` Path**: Both `docker-compose.yml` (`./.demo-data/mongo:/data/db`) and native Windows `start-demo.ps1` (`MONGO_DATA_DIR=.demo-data\mongo`) store MongoDB files inside the project directory without user-specific absolute paths.
 - **Docker vs. Native Execution on Host Laptop**: Docker Desktop CLI is absent on this build machine (`docker` command not found), so Docker execution/image archive export (`nextrial-images.tar`) is prepared, script-validated, and documented as a host prerequisite blocker while full offline Windows deployment + LAN + smoke testing are executed and verified natively via `scripts/start-demo.ps1 -Native`.
+
+### 7.3 Final Exhibition UI Route Alignment Fix
+- Aligned `ProtectedRoute` `allowedRoles` in `client/src/App.jsx` with `PageFrame.jsx` sidebar permissions and backend RBAC: added `pi` to `/participants`, `/participants/:id`, `/at-risk`, and `/safety`, added `recruiter` to `/participants` and `/participants/:id`, and routed `recruiter` directly to `/participants` upon login/root navigation instead of `/dashboard`.
