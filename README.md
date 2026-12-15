@@ -41,56 +41,84 @@ NexTrial/
 
 ---
 
-## 3. Quick Start (Docker Compose)
+## 3. Offline Exhibition Startup (Windows PowerShell)
 
-The entire application boots with Docker Compose in a single command:
+NexTrial supports **two zero-internet offline modes** on Windows (`http://localhost:3000`):
+1. **Docker Compose Mode** (automatic when Docker Desktop is running): orchestrates `mongo`, `ml`, `api`, and production `web` (Nginx), persisting database state to `.demo-data/mongo/`.
+2. **Native Windows Production Mode** (automatic fallback if Docker Desktop is unavailable, or explicit with `-Native`): runs embedded MongoDB (`server/src/dev-db.js` -> `.demo-data/mongo/`), FastAPI ML (`uvicorn`), Express API (`NODE_ENV=production`), and `scripts/web-server.js` serving built `client/dist/` on port `3000`.
 
-```bash
-# 1. Clone repository and enter directory
-cd NexTrial
+### Exhibition PowerShell Commands
+```powershell
+# 1. Start independent offline mode (localhost:3000; seeds only if DB is empty)
+.\scripts\start-demo.ps1
 
-# 2. Copy environment template
-cp .env.example .env
+# 2. Start LAN exhibition host mode (binds 0.0.0.0:3000 & prints host IPv4 URL)
+.\scripts\start-demo.ps1 -Lan
 
-# 3. Boot all 4 services (MongoDB, ML service, Express API, React Web)
-docker compose up --build
+# 3. Run full 12-point automated verification (including live SHAP & ML-down fallback)
+.\scripts\smoke-test.ps1
+
+# 4. Reset demo database deterministically from demo_cohort_v1.csv + live ML
+.\scripts\reset-demo.ps1
+
+# 5. Stop containers/processes cleanly while preserving .demo-data/
+.\scripts\stop-demo.ps1
+
+# 6. Export / import Docker images for offline multi-laptop transfer (Docker hosts)
+.\scripts\export-images.ps1
+.\scripts\import-images.ps1
+
+# 7. Secondary native offline bundle (Python wheels + built client/dist + artifacts)
+.\scripts\prepare-offline-bundle.ps1
 ```
 
+See [docs/DEMO_SETUP.md](docs/DEMO_SETUP.md) for prerequisite versions, Windows Firewall LAN rules, and troubleshooting, and [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) for the 5-minute presentation script.
+
 ### Service Endpoints
-| Service | Container Name | URL | Description |
+| Service | Container / Process | URL / Binding | Description |
 | :--- | :--- | :--- | :--- |
-| **Frontend Web** | `nextrial-web` | [http://localhost:3000](http://localhost:3000) | React SPA with GIGW-inspired UI |
-| **API Server** | `nextrial-api` | [http://localhost:5000/api/v1](http://localhost:5000/api/v1) | Express REST API |
-| **API Health** | `nextrial-api` | [http://localhost:5000/api/v1/health](http://localhost:5000/api/v1/health) | System health check |
-| **ML Microservice** | `nextrial-ml` | [http://localhost:8000](http://localhost:8000) | FastAPI risk inference engine |
-| **ML Health / Docs**| `nextrial-ml` | [http://localhost:8000/docs](http://localhost:8000/docs) | Swagger UI for ML service |
-| **Database** | `nextrial-mongo`| `localhost:27017` | MongoDB 7.0 database engine |
+| **Frontend Web (Entrypoint)** | `nextrial-web` | [http://localhost:3000](http://localhost:3000) | Built React SPA + `/api/v1` reverse proxy |
+| **API Health** | `nextrial-api` | [http://localhost:3000/api/v1/health](http://localhost:3000/api/v1/health) | Express REST API (proxied through port 3000) |
+| **ML Microservice** | `nextrial-ml` | Internal only (`8000`) | FastAPI Random Forest + SHAP risk engine |
+| **Database** | `nextrial-mongo` | Internal / `127.0.0.1:27017` | MongoDB 7.0 persisted under `.demo-data/mongo/` |
 
 ---
 
-## 4. Local Development (Without Docker)
+## 4. Local Development (Without Docker) & Retraining
 
-You can also run all services directly on your host machine:
+You can also run all services directly on your host machine (verified on Windows PowerShell & Linux/macOS):
 
-### 1. ML Service (FastAPI)
-```bash
+### 1. Regenerate Synthetic Dataset & Retrain ML Model
+```powershell
 cd ml-service
 python -m pip install -r requirements.txt
-python data/generate_synthetic.py
-python train.py
-uvicorn app.main:app --port 8000 --reload
+
+# Regenerate frozen synthetic datasets (N=2000 main + N=300 demo cohort) & verify SHA-256 determinism
+python src/generate_dataset.py --verify-reproducibility
+
+# Train & evaluate Random Forest + Sigmoid calibration + SHAP + 9 figures + docs
+python -m src.train
+
+# Run Python ML & API contract tests
+python -m pytest tests/test_ml_pipeline.py -v
+
+# Start internal FastAPI ML microservice (set ML_INTERNAL_KEY to match .env)
+$env:ML_INTERNAL_KEY="nextrial-internal-ml-dev-key-change-me"
+uvicorn src.api:app --host 127.0.0.1 --port 8000
 ```
 
-### 2. API Server (Node Express)
-```bash
+### 2. API Server (Node Express) & Database Seed
+```powershell
 cd server
 npm install
-npm run seed     # Seeds 6 role users, 3 clinical trials, 300 participants, 60 AEs
-npm run dev      # Boots on http://localhost:5000
+node src/dev-db.js   # (Terminal A) Starts persistent local MongoDB 7 on port 27017 (.db-data/)
+npm run seed         # Seeds 8 role users, 3 trials, 300 participants from demo_cohort_v1.csv + live ML predictions
+npm run dev          # Boots API on http://localhost:5000
+npm test             # Runs Jest + Supertest integration, RBAC, parity, and audit-hash tests
 ```
 
 ### 3. Frontend (React Vite)
-```bash
+```powershell
 cd client
 npm install
 npm run dev      # Boots on http://localhost:3000
@@ -104,9 +132,11 @@ Run `npm run seed` in the `server` directory to populate synthetic test accounts
 
 | Role | Email | Password | Scope & Permissions |
 | :--- | :--- | :--- | :--- |
-| **Admin** | `admin@nextrial.org` | `Admin@NexTrial2026!` | User management, settings, model retraining, global audit log |
-| **Coordinator** | `coordinator@nextrial.org` | `Coordinator@NexTrial2026!` | Participant registration, consent, visit schedule tracking |
-| **Investigator** | `investigator@nextrial.org` | `Investigator@NexTrial2026!` | AE entry, causality/seriousness review, risk explanations |
+| **Admin** | `admin@nextrial.org` | `Admin@NexTrial2026!` | User management, settings, audit logs, aggregate risk counts |
+| **Principal Investigator (`pi`)** | `pi@nextrial.org` | `PrincipalInv@NexTrial2026!` | Create/manage trials, status approval, risk & batch refresh, model info |
+| **Coordinator** | `coordinator@nextrial.org` | `Coordinator@NexTrial2026!` | Participant intake, consent, visit tracking, risk & batch refresh |
+| **Investigator** | `investigator@nextrial.org` | `Investigator@NexTrial2026!` | Ayurveda data, AE entry/causality, per-participant risk explanations |
+| **Recruiter** | `recruiter@nextrial.org` | `Recruiter@NexTrial2026!` | Screen & recruit participants only (`403` on risk, AE, and trial edits) |
 | **PV Officer** | `pvofficer@nextrial.org` | `PVOfficer@NexTrial2026!` | MedDRA/Ayurvedic AE coding, SAE 24h reporting clocks |
 | **IEC Member** | `iec@nextrial.org` | `IECMember@NexTrial2026!` | Ethics review, approval validity tracking, renewal alerts |
 | **DSMB** | `dsmb@nextrial.org` | `DSMBReviewer@NexTrial2026!` | Read-only aggregate safety signals and Trial Health Score |

@@ -140,6 +140,13 @@ export default function LoginPage() {
               </button>
               <button
                 type="button"
+                onClick={() => fillCredentials('pi@nextrial.org', 'PrincipalInv@NexTrial2026!')}
+                className="p-1.5 border border-border bg-slate-50 hover:bg-blue-50 text-left rounded text-text-main font-medium"
+              >
+                🎓 <strong>Principal Inv.</strong>
+              </button>
+              <button
+                type="button"
                 onClick={() => fillCredentials('coordinator@nextrial.org', 'Coordinator@NexTrial2026!')}
                 className="p-1.5 border border-border bg-slate-50 hover:bg-blue-50 text-left rounded text-text-main font-medium"
               >
@@ -151,6 +158,13 @@ export default function LoginPage() {
                 className="p-1.5 border border-border bg-slate-50 hover:bg-blue-50 text-left rounded text-text-main font-medium"
               >
                 🩺 <strong>Investigator</strong>
+              </button>
+              <button
+                type="button"
+                onClick={() => fillCredentials('recruiter@nextrial.org', 'Recruiter@NexTrial2026!')}
+                className="p-1.5 border border-border bg-slate-50 hover:bg-blue-50 text-left rounded text-text-main font-medium"
+              >
+                🔎 <strong>Recruiter</strong>
               </button>
               <button
                 type="button"

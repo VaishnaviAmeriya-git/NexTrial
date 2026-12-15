@@ -25,7 +25,7 @@ const aeSchema = z.object({
 });
 
 // GET /trials/:id/adverse-events
-router.get('/trials/:id/adverse-events', requireTrialAccess, async (req, res, next) => {
+router.get('/trials/:id/adverse-events', requireTrialAccess, authorize(['admin', 'pi', 'coordinator', 'investigator', 'pv_officer', 'dsmb', 'iec_member']), async (req, res, next) => {
   try {
     const trialId = req.params.id;
     const { serious, severity, status } = req.query;
@@ -46,7 +46,7 @@ router.get('/trials/:id/adverse-events', requireTrialAccess, async (req, res, ne
 });
 
 // POST /trials/:id/adverse-events
-router.post('/trials/:id/adverse-events', requireTrialAccess, authorize(['admin', 'investigator']), async (req, res, next) => {
+router.post('/trials/:id/adverse-events', requireTrialAccess, authorize(['admin', 'pi', 'investigator']), async (req, res, next) => {
   try {
     const trialId = req.params.id;
     const trial = await Trial.findById(trialId);
@@ -123,7 +123,7 @@ router.post('/trials/:id/adverse-events', requireTrialAccess, authorize(['admin'
 });
 
 // PATCH /adverse-events/:id
-router.patch('/adverse-events/:id', authorize(['admin', 'investigator', 'pv_officer']), async (req, res, next) => {
+router.patch('/adverse-events/:id', authorize(['admin', 'pi', 'investigator', 'pv_officer']), async (req, res, next) => {
   try {
     const ae = await AdverseEvent.findById(req.params.id);
     if (!ae) {

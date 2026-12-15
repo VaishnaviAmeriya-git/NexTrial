@@ -3,7 +3,7 @@ import { Brain, AlertCircle, ArrowUpRight, ArrowDownRight, CheckCircle, ShieldAl
 import StatusBadge from './StatusBadge';
 
 export default function RiskCard({ riskData, onRecompute, isRecomputing }) {
-  if (!riskData || riskData.predictionAvailable === false || riskData.band === 'Unavailable') {
+  if (!riskData || riskData.status === 'unavailable' || riskData.predictionAvailable === false || riskData.band === 'Unavailable') {
     return (
       <div className="bg-white border border-border rounded-[4px] p-5 shadow-sm space-y-3">
         <div className="flex items-center justify-between border-b border-border pb-3">
@@ -34,7 +34,9 @@ export default function RiskCard({ riskData, onRecompute, isRecomputing }) {
     );
   }
 
-  const { probability, band = 'Low', topFactors = [], suggestedActions = [], modelVersion = 'v1.0-rf' } = riskData;
+  const { probability, band = 'Low', modelVersion = 'v1.0-rf' } = riskData;
+  const topFactors = riskData.topFactors || riskData.top_factors || [];
+  const suggestedActions = riskData.suggestedActions || riskData.suggested_actions || [];
   const pct = probability !== null && probability !== undefined ? Math.round(probability * 100) : null;
 
   return (

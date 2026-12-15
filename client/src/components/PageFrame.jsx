@@ -52,13 +52,13 @@ export default function PageFrame({ children, breadcrumbs = [] }) {
   // Role-based navigation items
   const role = user?.role || 'coordinator';
   const navItems = [
-    { to: '/dashboard', label: t.dashboard, icon: Activity, roles: ['admin', 'coordinator', 'investigator', 'iec_member', 'pv_officer', 'dsmb'] },
-    { to: '/trials', label: t.trials, icon: Layers, roles: ['admin', 'coordinator', 'investigator', 'iec_member', 'pv_officer', 'dsmb'] },
-    { to: '/participants', label: t.participants, icon: Users, roles: ['admin', 'coordinator', 'investigator'] },
-    { to: '/at-risk', label: t.atRiskWorklist, icon: ShieldAlert, roles: ['admin', 'coordinator', 'investigator'] },
-    { to: '/safety', label: t.safetyReports, icon: AlertTriangle, roles: ['admin', 'coordinator', 'investigator', 'pv_officer', 'dsmb'] },
-    { to: '/alerts', label: t.alertsCenter, icon: Bell, roles: ['admin', 'coordinator', 'investigator', 'iec_member', 'pv_officer', 'dsmb'] },
-    { to: '/exports', label: t.exports, icon: FileSpreadsheet, roles: ['admin', 'coordinator', 'investigator', 'dsmb'] },
+    { to: '/dashboard', label: t.dashboard, icon: Activity, roles: ['admin', 'pi', 'coordinator', 'investigator', 'iec_member', 'pv_officer', 'dsmb'] },
+    { to: '/trials', label: t.trials, icon: Layers, roles: ['admin', 'pi', 'coordinator', 'investigator', 'recruiter', 'iec_member', 'pv_officer', 'dsmb'] },
+    { to: '/participants', label: t.participants, icon: Users, roles: ['admin', 'pi', 'coordinator', 'investigator', 'recruiter'] },
+    { to: '/at-risk', label: t.atRiskWorklist, icon: ShieldAlert, roles: ['admin', 'pi', 'coordinator', 'investigator'] },
+    { to: '/safety', label: t.safetyReports, icon: AlertTriangle, roles: ['admin', 'pi', 'coordinator', 'investigator', 'pv_officer', 'dsmb'] },
+    { to: '/alerts', label: t.alertsCenter, icon: Bell, roles: ['admin', 'pi', 'coordinator', 'investigator', 'iec_member', 'pv_officer', 'dsmb'] },
+    { to: '/exports', label: t.exports, icon: FileSpreadsheet, roles: ['admin', 'pi', 'coordinator', 'investigator', 'dsmb'] },
     { to: '/admin', label: t.admin, icon: Settings, roles: ['admin'] },
   ].filter(item => item.roles.includes(role));
 

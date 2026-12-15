@@ -28,6 +28,7 @@ export default function ParticipantDetailPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [recomputingRisk, setRecomputingRisk] = useState(false);
+  const [riskNotice, setRiskNotice] = useState('');
 
   // Consent withdrawal modal
   const [showWithdrawModal, setShowWithdrawModal] = useState(false);
@@ -56,6 +57,7 @@ export default function ParticipantDetailPage() {
 
   const handleRecomputeRisk = async () => {
     setRecomputingRisk(true);
+    setRiskNotice('');
     try {
       const res = await apiClient.post(`/participants/${id}/risk`);
       if (res.data?.data) {
@@ -65,7 +67,8 @@ export default function ParticipantDetailPage() {
         }));
       }
     } catch (e) {
-      console.warn('Risk recomputation fallback — ML service may be unavailable:', e.message);
+      const msg = e.response?.data?.error?.message || 'Prediction unavailable. ML service may be offline.';
+      setRiskNotice(msg);
     } finally {
       setRecomputingRisk(false);
     }
@@ -217,11 +220,20 @@ export default function ParticipantDetailPage() {
         </div>
 
         {/* Explainable ML Risk Card */}
-        <RiskCard
-          riskData={latestRisk}
-          onRecompute={handleRecomputeRisk}
-          isRecomputing={recomputingRisk}
-        />
+        <div className="space-y-2">
+          {riskNotice && (
+            <div className="bg-amber-50 border border-amber-300 text-amber-900 px-3 py-2 rounded text-xs">
+              {riskNotice}
+            </div>
+          )}
+          {user?.role !== 'recruiter' && (
+            <RiskCard
+              riskData={latestRisk}
+              onRecompute={handleRecomputeRisk}
+              isRecomputing={recomputingRisk}
+            />
+          )}
+        </div>
       </div>
 
       {/* Informed Consent Card */}

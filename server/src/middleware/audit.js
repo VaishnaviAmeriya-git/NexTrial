@@ -1,18 +1,26 @@
-const crypto = require('crypto');
 const { AuditLog } = require('../models');
+const { GENESIS_HASH, computeAuditHash } = require('../utils/auditVerifier');
 
-const recordAudit = async ({ who, userEmail, userRole, entity, entityId, action, before, after, req }) => {
+// Serialize audit writes in-process so concurrent async hooks never fork the hash chain
+let auditWriteQueue = Promise.resolve();
+
+async function _persistAudit({ who, userEmail, userRole, entity, entityId, action, before, after, req }) {
   try {
-    const ipAddress = req.ip || req.headers['x-forwarded-for'] || req.connection?.remoteAddress || '127.0.0.1';
-    const userAgent = req.headers['user-agent'] || '';
+    const ipAddress = req?.ip || req?.headers?.['x-forwarded-for'] || req?.connection?.remoteAddress || '127.0.0.1';
+    const userAgent = req?.headers?.['user-agent'] || '';
 
-    // Phase 2 P2 hash chaining support: find last log's hash
-    const lastLog = await AuditLog.findOne().sort({ at: -1 }).select('hash');
-    const previousHash = lastLog ? lastLog.hash : 'GENESIS_HASH_NEXTRIAL_2026';
+    const lastLog = await AuditLog.findOne().sort({ _id: -1 }).select('hash');
+    const previousHash = lastLog ? lastLog.hash : GENESIS_HASH;
 
     const timestamp = new Date();
-    const payload = `${who}_${entity}_${entityId}_${action}_${timestamp.toISOString()}_${previousHash}`;
-    const hash = crypto.createHash('sha256').update(payload).digest('hex');
+    const hash = computeAuditHash({
+      who,
+      entity,
+      entityId,
+      action,
+      at: timestamp,
+      previousHash,
+    });
 
     await AuditLog.create({
       who,
@@ -32,6 +40,11 @@ const recordAudit = async ({ who, userEmail, userRole, entity, entityId, action,
   } catch (err) {
     console.error('[Audit] Failed to persist audit record:', err.message);
   }
+}
+
+const recordAudit = (params) => {
+  auditWriteQueue = auditWriteQueue.then(() => _persistAudit(params)).catch(() => {});
+  return auditWriteQueue;
 };
 
 module.exports = { recordAudit };

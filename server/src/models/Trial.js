@@ -97,6 +97,11 @@ const trialSchema = new mongoose.Schema(
     },
     visitSchedule: [visitScheduleItemSchema],
     milestones: [milestoneSchema],
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
     softDeleted: {
       type: Boolean,
       default: false,

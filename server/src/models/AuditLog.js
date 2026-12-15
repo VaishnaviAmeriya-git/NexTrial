@@ -29,7 +29,7 @@ const auditLogSchema = new mongoose.Schema(
     action: {
       type: String,
       required: true,
-      enum: ['CREATE', 'UPDATE', 'STATUS_CHANGE', 'CONSENT_WITHDRAWAL', 'CODE_AE', 'RETRAIN'],
+      enum: ['CREATE', 'UPDATE', 'STATUS_CHANGE', 'CONSENT_WITHDRAWAL', 'CODE_AE', 'RETRAIN', 'PREDICT_RISK'],
     },
     before: {
       type: mongoose.Schema.Types.Mixed,

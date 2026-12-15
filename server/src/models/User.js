@@ -21,7 +21,7 @@ const userSchema = new mongoose.Schema(
     role: {
       type: String,
       required: true,
-      enum: ['admin', 'coordinator', 'investigator', 'iec_member', 'pv_officer', 'dsmb'],
+      enum: ['admin', 'pi', 'coordinator', 'investigator', 'recruiter', 'iec_member', 'pv_officer', 'dsmb'],
       default: 'coordinator',
     },
     assignedTrials: [

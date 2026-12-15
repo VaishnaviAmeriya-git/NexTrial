@@ -36,6 +36,7 @@ export default function DashboardPage() {
   const [trials, setTrials] = useState([]);
   const [selectedTrial, setSelectedTrial] = useState(null);
   const [healthScore, setHealthScore] = useState(null);
+  const [analytics, setAnalytics] = useState(null);
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -43,20 +44,22 @@ export default function DashboardPage() {
     const loadDashboardData = async () => {
       setLoading(true);
       try {
-        const [trialsRes, alertsRes] = await Promise.all([
+        const [trialsRes, alertsRes, analyticsRes] = await Promise.all([
           apiClient.get('/trials'),
           apiClient.get('/alerts?status=open'),
+          apiClient.get('/trials/analytics/dashboard'),
         ]);
 
         const trialList = trialsRes.data?.data || [];
         setTrials(trialList);
         setAlerts(alertsRes.data?.data || []);
+        const dashData = analyticsRes.data?.data || null;
+        setAnalytics(dashData);
 
         if (trialList.length > 0) {
           const firstTrial = trialList[0];
           setSelectedTrial(firstTrial);
-          const healthRes = await apiClient.get(`/trials/${firstTrial._id}/health-score`);
-          setHealthScore(healthRes.data?.data || null);
+          setHealthScore(dashData?.focusHealthScore || null);
         }
       } catch (err) {
         console.error('Error loading dashboard:', err);
@@ -79,25 +82,21 @@ export default function DashboardPage() {
     }
   };
 
-  // Aggregated KPIs
-  const totalEnrolled = trials.reduce((acc, t) => acc + (t.targetEnrollment || 0), 0);
-  const activeTrialsCount = trials.filter(t => t.status === 'Active').length;
+  // Real aggregated KPIs & distributions from backend analytics endpoint
+  const progress = analytics?.trialProgress || {};
+  const activeTrialsCount = progress.activeTrials ?? trials.filter(t => t.status === 'Active').length;
+  const totalParticipantsCount = progress.totalParticipants ?? 0;
+  const highRiskCount = progress.highRiskCount ?? 0;
 
-  // Static/synthetic chart distributions
-  const riskDistributionData = [
-    { name: 'Low Risk', count: 185, color: '#1E7B45' },
-    { name: 'Medium Risk', count: 72, color: '#B26A00' },
-    { name: 'High Risk', count: 43, color: '#B3261E' },
+  const riskDistributionData = analytics?.dropoutRiskDistribution || [
+    { name: 'Low Risk', count: 0, color: '#1E7B45' },
+    { name: 'Medium Risk', count: 0, color: '#B26A00' },
+    { name: 'High Risk', count: 0, color: '#B3261E' },
   ];
 
-  const enrollmentTrendData = [
-    { month: 'Jun', target: 20, actual: 18 },
-    { month: 'Jul', target: 45, actual: 42 },
-    { month: 'Aug', target: 75, actual: 79 },
-    { month: 'Sep', target: 110, actual: 108 },
-    { month: 'Oct', target: 145, actual: 154 },
-    { month: 'Nov', target: 180, actual: 192 },
-  ];
+  const enrollmentTrendData = analytics?.participantTrends || [];
+  const totalEvaluatedRisk = riskDistributionData.reduce((acc, r) => acc + (r.count || 0), 0);
+  const highRiskPct = totalEvaluatedRisk > 0 ? ((highRiskCount / totalEvaluatedRisk) * 100).toFixed(1) : '0.0';
 
   return (
     <PageFrame breadcrumbs={[{ label: 'Executive Dashboard' }]}>
@@ -142,7 +141,7 @@ export default function DashboardPage() {
             {trials.length}
           </div>
           <p className="text-xs text-text-muted mt-1">
-            <span className="text-status-success font-semibold">{activeTrialsCount} Active</span> • 1 IEC Pending • 1 CTRI Reg
+            <span className="text-status-success font-semibold">{activeTrialsCount} Active</span> • {progress.iecPendingTrials ?? 0} IEC Pending • {progress.ctriRegisteredTrials ?? 0} CTRI Reg
           </p>
         </div>
 
@@ -152,10 +151,10 @@ export default function DashboardPage() {
             <Users className="w-4 h-4 text-secondary" />
           </div>
           <div className="text-2xl font-extrabold text-primary mt-2 font-mono">
-            300
+            {totalParticipantsCount}
           </div>
           <p className="text-xs text-text-muted mt-1">
-            Across 3 Ayurvedic clinical cohorts
+            {progress.visitsCompleted ?? 0} / {progress.totalVisits ?? 0} scheduled visits completed
           </p>
         </div>
 
@@ -165,7 +164,7 @@ export default function DashboardPage() {
             <ShieldCheck className="w-4 h-4 text-status-danger" />
           </div>
           <div className="text-2xl font-extrabold text-status-danger mt-2 font-mono">
-            43
+            {highRiskCount}
           </div>
           <p className="text-xs text-text-muted mt-1">
             Participants flagged after Visit 3 (SHAP attribution)
@@ -181,7 +180,7 @@ export default function DashboardPage() {
             {alerts.length}
           </div>
           <p className="text-xs text-text-muted mt-1">
-            2 SAE clocks • 1 IEC expiry • 1 Overdue query
+            Open safety, IEC expiry, query & risk alerts
           </p>
         </div>
       </div>
@@ -221,7 +220,7 @@ export default function DashboardPage() {
             </ResponsiveContainer>
           </div>
           <div className="text-[11px] text-text-muted bg-slate-50 p-2 rounded">
-            <strong>Summary:</strong> 43 participants (14.3%) meet the high-risk criteria (&ge; 60% probability) and are routed to coordinator outreach worklists.
+            <strong>Summary:</strong> {highRiskCount} participants ({highRiskPct}%) meet the high-risk criteria (&ge; 60% probability) and are routed to coordinator outreach worklists.
           </div>
         </div>
 
@@ -248,7 +247,7 @@ export default function DashboardPage() {
             </ResponsiveContainer>
           </div>
           <div className="text-[11px] text-text-muted bg-slate-50 p-2 rounded">
-            <strong>Summary:</strong> Cohort recruitment is progressing at 106% of planned velocity, yielding an enrollment term (E) of 1.000 in THS.
+            <strong>Summary:</strong> {progress.enrolledParticipants ?? 0} enrolled against {progress.targetEnrollment ?? 0} combined trial target across portfolio.
           </div>
         </div>
       </div>

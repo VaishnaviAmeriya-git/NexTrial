@@ -1,0 +1,11 @@
+# ==============================================================================
+# NexTrial Dropout Risk Band Thresholds & Classification Config
+# ==============================================================================
+
+bands:
+  low_max: 0.30      # p < 0.30 -> Low
+  medium_max: 0.60   # 0.30 <= p < 0.60 -> Medium; p >= 0.60 -> High
+
+reporting_thresholds:
+  default_probability_cutoff: 0.50
+  high_risk_cutoff: 0.60

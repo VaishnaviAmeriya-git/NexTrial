@@ -15,7 +15,7 @@ const userCreateSchema = z.object({
   name: z.string().min(2),
   email: z.string().email(),
   password: z.string().min(8),
-  role: z.enum(['admin', 'coordinator', 'investigator', 'iec_member', 'pv_officer', 'dsmb']),
+  role: z.enum(['admin', 'pi', 'coordinator', 'investigator', 'recruiter', 'iec_member', 'pv_officer', 'dsmb']),
   assignedTrials: z.array(z.string()).optional(),
 });
 
