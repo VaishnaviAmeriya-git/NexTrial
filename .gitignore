@@ -18,6 +18,9 @@ __pycache__/
 .Python
 env/
 venv/
+.venv/
+ml-service/venv/
+ml-service/.venv/
 ENV/
 build/
 develop-eggs/
@@ -56,6 +59,7 @@ dist-ssr/
 server/.db-data/
 .db-data/
 .demo-data/
+.team-data/
 *.joblib
 
 # Exhibition offline bundles & runtime artifacts

@@ -276,15 +276,21 @@ $fallbackOk = $false
 $fallbackDetail = ""
 if ($tokens["coordinator"] -and $eligibleParticipantId) {
     try {
+        $isTeamMode = $false
+        $teamMlJson = Join-Path $PidsDir "team\ml.json"
         if ($mode -eq "docker") {
             & docker compose stop ml 2>$null | Out-Null
-        } else {
+        } elseif (Test-Path (Join-Path $PidsDir "ml.pid")) {
             $mlPidFile = Join-Path $PidsDir "ml.pid"
-            if (Test-Path $mlPidFile) {
-                $mlPid = (Get-Content $mlPidFile | Select-Object -First 1)
-                if ($mlPid -match "^\d+$") {
-                    Stop-Process -Id ([int]$mlPid) -Force -ErrorAction SilentlyContinue
-                }
+            $mlPid = (Get-Content $mlPidFile | Select-Object -First 1)
+            if ($mlPid -match "^\d+$") {
+                Stop-Process -Id ([int]$mlPid) -Force -ErrorAction SilentlyContinue
+            }
+        } elseif (Test-Path $teamMlJson) {
+            $isTeamMode = $true
+            $meta = Get-Content $teamMlJson -Raw | ConvertFrom-Json
+            if ($meta.pid) {
+                Stop-Process -Id ([int]$meta.pid) -Force -ErrorAction SilentlyContinue
             }
         }
         Start-Sleep -Seconds 1
@@ -301,13 +307,19 @@ if ($tokens["coordinator"] -and $eligibleParticipantId) {
             & docker compose start ml 2>$null | Out-Null
             Start-Sleep -Seconds 5
         } else {
-            $pythonExe = (Get-Command python -ErrorAction Stop).Source
             $mlDir = Join-Path $RepoRoot "ml-service"
+            $venvPy = Join-Path $mlDir "venv\Scripts\python.exe"
+            $pythonExe = if ($isTeamMode -and (Test-Path $venvPy)) { $venvPy } else { (Get-Command python -ErrorAction Stop).Source }
             [Environment]::SetEnvironmentVariable("PYTHONPATH", $mlDir, "Process")
-            $mlOut = Join-Path $LogsDir "ml.out.log"
-            $mlErr = Join-Path $LogsDir "ml.err.log"
+            $mlOut = Join-Path $LogsDir ($(if ($isTeamMode) { "team\team-ml.out.log" } else { "ml.out.log" }))
+            $mlErr = Join-Path $LogsDir ($(if ($isTeamMode) { "team\team-ml.err.log" } else { "ml.err.log" }))
             $mlProc = Start-Process -FilePath $pythonExe -ArgumentList "-m uvicorn src.api:app --host 127.0.0.1 --port 8000" -WorkingDirectory $mlDir -RedirectStandardOutput $mlOut -RedirectStandardError $mlErr -PassThru -WindowStyle Hidden
-            Set-Content -Path (Join-Path $PidsDir "ml.pid") -Value $mlProc.Id -Encoding ASCII
+            if ($isTeamMode) {
+                $newMeta = @{ service = "ml"; pid = $mlProc.Id; processName = $mlProc.ProcessName; startTimeUtc = $mlProc.StartTime.ToUniversalTime().ToString("o"); expectedMarker = "src.api:app"; repoRoot = $RepoRoot } | ConvertTo-Json -Compress
+                Set-Content -Path $teamMlJson -Value $newMeta -Encoding UTF8
+            } else {
+                Set-Content -Path (Join-Path $PidsDir "ml.pid") -Value $mlProc.Id -Encoding ASCII
+            }
             for ($i = 0; $i -lt 25; $i++) {
                 try {
                     $r = Invoke-RestMethod -Uri "http://127.0.0.1:8000/health" -TimeoutSec 2 -ErrorAction Stop
