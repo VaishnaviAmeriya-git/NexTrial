@@ -259,7 +259,7 @@ Write-Host ""
 Write-Host "============================================================" -ForegroundColor Green
 Write-Host " NexTrial Team Local Setup Complete!" -ForegroundColor Green
 Write-Host "============================================================" -ForegroundColor Green
-Write-Host "Write-Host "  Next step - launch NexTrial locally:" -ForegroundColor White
+Write-Host "  Next step - launch NexTrial locally:" -ForegroundColor White
 Write-Host "    .\scripts\start-team-demo.ps1" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "  Stop NexTrial safely (preserves .team-data\mongo\):" -ForegroundColor White
