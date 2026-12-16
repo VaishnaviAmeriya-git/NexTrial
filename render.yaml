@@ -1,0 +1,35 @@
+# Render Blueprint (Reference Only - Free Plan ₹0, Docker Combined Express + FastAPI)
+# Provision only upon explicit user approval in Phase 7/8. All secrets configured via Render Dashboard (sync: false).
+
+services:
+  - type: web
+    name: nextrial-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile.cloud
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: COOKIE_SAMESITE
+        value: none
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: ML_INTERNAL_KEY
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
+      - key: CLIENT_URL
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: DEMO_COHORT_CSV_PATH
+        value: /app/ml-service/data/demo_cohort_v1.csv

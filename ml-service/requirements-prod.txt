@@ -1,0 +1,12 @@
+# Pinned production inference dependencies (excludes matplotlib, pytest, httpx)
+# Core serving & ML versions match requirements.txt identically
+fastapi==0.136.3
+uvicorn==0.54.0
+scikit-learn==1.9.1
+pandas==2.3.3
+numpy==2.3.3
+shap==0.54.1
+joblib==1.6.0
+PyYAML==6.0.3
+pydantic==2.12.3
+python-multipart==0.0.31

@@ -126,13 +126,16 @@ try {
 } catch { $feDetail = $_.Exception.Message }
 Report-Check -Number 4 -Name "Frontend production availability" -Ok $feOk -Detail $feDetail
 
-# 5. Authentication for all 5 roles
+# 5. Authentication for all 8 roles
 $creds = @{
     admin        = @{ email = "admin@nextrial.org";        password = "Admin@NexTrial2026!" }
     pi           = @{ email = "pi@nextrial.org";           password = "PrincipalInv@NexTrial2026!" }
     coordinator  = @{ email = "coordinator@nextrial.org";  password = "Coordinator@NexTrial2026!" }
     investigator = @{ email = "investigator@nextrial.org"; password = "Investigator@NexTrial2026!" }
     recruiter    = @{ email = "recruiter@nextrial.org";    password = "Recruiter@NexTrial2026!" }
+    iec_member   = @{ email = "iec@nextrial.org";          password = "IECMember@NexTrial2026!" }
+    pv_officer   = @{ email = "pvofficer@nextrial.org";    password = "PVOfficer@NexTrial2026!" }
+    dsmb         = @{ email = "dsmb@nextrial.org";         password = "DSMBReviewer@NexTrial2026!" }
 }
 $tokens = @{}
 $authAllOk = $true
@@ -151,7 +154,7 @@ foreach ($role in $creds.Keys) {
         $authFailures += "${role}:$($_.Exception.Message)"
     }
 }
-Report-Check -Number 5 -Name "Authentication for all 5 roles" -Ok $authAllOk -Detail $(if ($authAllOk) { "admin, pi, coordinator, investigator, recruiter" } else { $authFailures -join "; " })
+Report-Check -Number 5 -Name "Authentication for all 8 roles" -Ok $authAllOk -Detail $(if ($authAllOk) { "admin, pi, coordinator, investigator, recruiter, iec_member, pv_officer, dsmb" } else { $authFailures -join "; " })
 
 # Locate active trial + participant at visit >=3 (NT-KNEE-01) and pre-visit-3 (NT-ARTH-03)
 $trialId = $null
