@@ -26,6 +26,11 @@ export default function AdminPage() {
 
   // Users State
   const [users, setUsers] = useState([]);
+  const [userCounts, setUserCounts] = useState({ pending: 0, approved: 0, rejected: 0, suspended: 0 });
+  const [userStatusFilter, setUserStatusFilter] = useState('all'); // 'all' | 'pending' | 'approved' | 'rejected' | 'suspended'
+  const [selectedRoles, setSelectedRoles] = useState({});
+  const [userActionMsg, setUserActionMsg] = useState('');
+  const [userActionErr, setUserActionErr] = useState('');
   const [showCreateUserModal, setShowCreateUserModal] = useState(false);
   const [userError, setUserError] = useState('');
   const [newUser, setNewUser] = useState({
@@ -54,8 +59,17 @@ export default function AdminPage() {
 
   const fetchUsers = async () => {
     try {
-      const res = await apiClient.get('/users');
-      setUsers(res.data?.data || []);
+      const res = await apiClient.get('/users?limit=100');
+      const list = res.data?.data || [];
+      setUsers(list);
+      if (res.data?.meta?.counts) {
+        setUserCounts(res.data.meta.counts);
+      }
+      const roleDefaults = {};
+      list.forEach((u) => {
+        roleDefaults[u._id] = u.role || 'coordinator';
+      });
+      setSelectedRoles((prev) => ({ ...roleDefaults, ...prev }));
     } catch (e) {}
   };
 
@@ -72,6 +86,10 @@ export default function AdminPage() {
       setModelInfo(res.data?.data || null);
     } catch (e) {}
   };
+
+  useEffect(() => {
+    fetchUsers();
+  }, []);
 
   useEffect(() => {
     if (activeTab === 'audit') fetchAudit(auditPage);
@@ -118,11 +136,80 @@ export default function AdminPage() {
       await apiClient.post('/users', newUser);
       setShowCreateUserModal(false);
       setNewUser({ name: '', email: '', password: '', role: 'coordinator' });
+      setUserActionMsg('User account created and approved.');
+      setUserActionErr('');
       fetchUsers();
     } catch (err) {
       setUserError(err.response?.data?.error?.message || 'Failed to create user');
     }
   };
+
+  const handleApproveUser = async (u) => {
+    setUserActionMsg('');
+    setUserActionErr('');
+    const chosenRole = selectedRoles[u._id] || u.role || 'coordinator';
+    try {
+      await apiClient.patch(`/users/${u._id}/approve`, { role: chosenRole });
+      setUserActionMsg(`Approved ${u.email} with role "${chosenRole}".`);
+      fetchUsers();
+    } catch (err) {
+      setUserActionErr(err.response?.data?.error?.message || 'Failed to approve user');
+    }
+  };
+
+  const handleRejectUser = async (u) => {
+    setUserActionMsg('');
+    setUserActionErr('');
+    try {
+      await apiClient.patch(`/users/${u._id}/reject`, { reason: 'Rejected by Administrator in User Management' });
+      setUserActionMsg(`Rejected registration for ${u.email}.`);
+      fetchUsers();
+    } catch (err) {
+      setUserActionErr(err.response?.data?.error?.message || 'Failed to reject user');
+    }
+  };
+
+  const handleSuspendUser = async (u) => {
+    setUserActionMsg('');
+    setUserActionErr('');
+    try {
+      await apiClient.patch(`/users/${u._id}/suspend`, { reason: 'Suspended by Administrator' });
+      setUserActionMsg(`Suspended account ${u.email}.`);
+      fetchUsers();
+    } catch (err) {
+      setUserActionErr(err.response?.data?.error?.message || 'Failed to suspend user');
+    }
+  };
+
+  const handleReactivateUser = async (u) => {
+    setUserActionMsg('');
+    setUserActionErr('');
+    const chosenRole = selectedRoles[u._id] || u.role || 'coordinator';
+    try {
+      await apiClient.patch(`/users/${u._id}/reactivate`, { role: chosenRole });
+      setUserActionMsg(`Reactivated account ${u.email} as "${chosenRole}".`);
+      fetchUsers();
+    } catch (err) {
+      setUserActionErr(err.response?.data?.error?.message || 'Failed to reactivate user');
+    }
+  };
+
+  const roleLabels = [
+    { value: 'coordinator', label: 'Coordinator' },
+    { value: 'pi', label: 'Principal Investigator (PI)' },
+    { value: 'investigator', label: 'Investigator' },
+    { value: 'recruiter', label: 'Patient Recruiter' },
+    { value: 'iec_member', label: 'IEC Member' },
+    { value: 'pv_officer', label: 'PV Safety Officer' },
+    { value: 'dsmb', label: 'DSMB Reviewer' },
+    { value: 'admin', label: 'Administrator' },
+  ];
+
+  const filteredUsers = users.filter((u) => {
+    if (userStatusFilter === 'all') return true;
+    const st = (u.status || (u.isActive ? 'approved' : 'suspended')).toLowerCase();
+    return st === userStatusFilter;
+  });
 
   return (
     <PageFrame breadcrumbs={[{ label: 'Administration & Audit' }]}>
@@ -139,7 +226,7 @@ export default function AdminPage() {
       <div className="flex items-center gap-2 border-b border-border pb-1 overflow-x-auto text-xs font-semibold">
         {[
           { key: 'audit', label: 'Hash-Chained Audit Trail', icon: Hash },
-          { key: 'users', label: 'User Accounts & Roles', icon: Users },
+          { key: 'users', label: `User Management${userCounts.pending > 0 ? ` (${userCounts.pending} Pending)` : ''}`, icon: Users },
           { key: 'settings', label: 'Regulatory Timelines & Settings', icon: Settings },
           { key: 'model', label: 'ML Model & Retraining', icon: Brain },
         ].map((tb) => {
@@ -247,51 +334,171 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* TAB 2: USERS */}
+      {/* TAB 2: USER MANAGEMENT */}
       {activeTab === 'users' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-primary">System Users & Role Access</h2>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-primary">User Management &amp; Approval Queue</h2>
+              <p className="text-xs text-text-muted">
+                Review public registrations, assign authorized clinical roles, and manage account status across all 8 roles.
+              </p>
+            </div>
             <button
               onClick={() => setShowCreateUserModal(true)}
-              className="h-9 px-3 bg-primary hover:bg-primary-hover text-white rounded text-xs font-semibold flex items-center gap-1.5"
+              className="h-9 px-3 bg-primary hover:bg-primary-hover text-white rounded text-xs font-semibold flex items-center gap-1.5 self-start sm:self-auto"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Create User Account</span>
             </button>
           </div>
 
+          {userActionMsg && (
+            <div className="p-3 bg-emerald-50 text-status-success border border-emerald-300 rounded text-xs" role="status">
+              ✓ {userActionMsg}
+            </div>
+          )}
+          {userActionErr && (
+            <div className="p-3 bg-red-50 text-status-danger border border-red-300 rounded text-xs" role="alert">
+              {userActionErr}
+            </div>
+          )}
+
+          {/* Status Filter Pills */}
+          <div className="flex flex-wrap gap-2 text-xs font-semibold">
+            {[
+              { key: 'all', label: `All Users (${users.length})` },
+              { key: 'pending', label: `Pending (${userCounts.pending || 0})` },
+              { key: 'approved', label: `Approved (${userCounts.approved || 0})` },
+              { key: 'rejected', label: `Rejected (${userCounts.rejected || 0})` },
+              { key: 'suspended', label: `Suspended (${userCounts.suspended || 0})` },
+            ].map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                onClick={() => setUserStatusFilter(f.key)}
+                className={`px-3 py-1.5 rounded border transition ${
+                  userStatusFilter === f.key
+                    ? 'bg-primary text-white border-primary'
+                    : 'bg-white text-text-main border-border hover:bg-slate-50'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
           <div className="bg-white border border-border rounded-[4px] shadow-sm overflow-hidden">
-            <table className="w-full text-left text-xs table-zebra">
-              <thead className="bg-slate-100 border-b border-border uppercase text-text-muted font-semibold">
-                <tr>
-                  <th className="py-2.5 px-3">Name</th>
-                  <th className="py-2.5 px-3">Email</th>
-                  <th className="py-2.5 px-3">Role</th>
-                  <th className="py-2.5 px-3">Assigned Trials</th>
-                  <th className="py-2.5 px-3">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {users.map((u) => (
-                  <tr key={u._id}>
-                    <td className="py-2.5 px-3 font-bold text-text-main">{u.name}</td>
-                    <td className="py-2.5 px-3 font-mono text-text-muted">{u.email}</td>
-                    <td className="py-2.5 px-3 font-semibold uppercase text-secondary">{u.role}</td>
-                    <td className="py-2.5 px-3 text-text-muted">
-                      {u.role === 'admin' ? (
-                        <span className="italic">All Trials (Superuser)</span>
-                      ) : (
-                        `${u.assignedTrials?.length || 0} assigned`
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <StatusBadge status={u.isActive ? 'Active' : 'Closed'} />
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs table-zebra">
+                <thead className="bg-slate-100 border-b border-border uppercase text-text-muted font-semibold">
+                  <tr>
+                    <th className="py-2.5 px-3">User Name &amp; Email</th>
+                    <th className="py-2.5 px-3">Registered</th>
+                    <th className="py-2.5 px-3">Role Assignment</th>
+                    <th className="py-2.5 px-3">Assigned Trials</th>
+                    <th className="py-2.5 px-3">Status</th>
+                    <th className="py-2.5 px-3">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {filteredUsers.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-6 px-3 text-center text-text-muted">
+                        No users match the selected status filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredUsers.map((u) => {
+                      const st = (u.status || (u.isActive ? 'approved' : 'suspended')).toLowerCase();
+                      const stLabel = st.charAt(0).toUpperCase() + st.slice(1);
+                      const regDate = u.registeredAt || u.createdAt;
+                      return (
+                        <tr key={u._id}>
+                          <td className="py-2.5 px-3">
+                            <span className="font-bold text-text-main block">{u.name}</span>
+                            <span className="font-mono text-[11px] text-text-muted">{u.email}</span>
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-[11px] text-text-muted">
+                            {regDate ? new Date(regDate).toLocaleDateString() : '—'}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            {st === 'pending' || st === 'rejected' || st === 'suspended' ? (
+                              <select
+                                aria-label={`Assign role for ${u.email}`}
+                                value={selectedRoles[u._id] || u.role || 'coordinator'}
+                                onChange={(e) =>
+                                  setSelectedRoles((prev) => ({ ...prev, [u._id]: e.target.value }))
+                                }
+                                className="h-8 px-2 border border-border rounded bg-white text-xs font-medium"
+                              >
+                                {roleLabels.map((rl) => (
+                                  <option key={rl.value} value={rl.value}>
+                                    {rl.label}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span className="font-semibold uppercase text-secondary">{u.role}</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-text-muted">
+                            {u.role === 'admin' ? (
+                              <span className="italic">All Trials (Superuser)</span>
+                            ) : (
+                              `${u.assignedTrials?.length || 0} assigned`
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <StatusBadge status={stLabel} />
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {st === 'pending' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleApproveUser(u)}
+                                    className="px-2.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded text-[11px]"
+                                  >
+                                    Approve
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRejectUser(u)}
+                                    className="px-2.5 py-1 bg-red-700 hover:bg-red-800 text-white font-semibold rounded text-[11px]"
+                                  >
+                                    Reject
+                                  </button>
+                                </>
+                              )}
+                              {st === 'approved' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleSuspendUser(u)}
+                                  className="px-2.5 py-1 bg-amber-700 hover:bg-amber-800 text-white font-semibold rounded text-[11px]"
+                                >
+                                  Suspend
+                                </button>
+                              )}
+                              {(st === 'suspended' || st === 'rejected') && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleReactivateUser(u)}
+                                  className="px-2.5 py-1 bg-primary hover:bg-primary-hover text-white font-semibold rounded text-[11px]"
+                                >
+                                  {st === 'rejected' ? 'Approve' : 'Reactivate'}
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -499,12 +706,11 @@ export default function AdminPage() {
                   onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}
                   className="w-full h-8 px-2 border rounded"
                 >
-                  <option value="coordinator">Coordinator</option>
-                  <option value="investigator">Investigator</option>
-                  <option value="iec_member">IEC Member</option>
-                  <option value="pv_officer">PV Safety Officer</option>
-                  <option value="dsmb">DSMB Reviewer</option>
-                  <option value="admin">Administrator</option>
+                  {roleLabels.map((rl) => (
+                    <option key={rl.value} value={rl.value}>
+                      {rl.label}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div className="flex justify-end gap-3 pt-3">

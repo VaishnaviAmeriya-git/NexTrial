@@ -18,7 +18,6 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Tuple
 
 import joblib
-import matplotlib
 import numpy as np
 import pandas as pd
 import shap
@@ -52,9 +51,6 @@ from sklearn.model_selection import (
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.tree import DecisionTreeClassifier
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 
 from src.explain import (
     CATEGORICAL_FEATURES,
@@ -190,6 +186,13 @@ def save_figures(
     X_test: pd.DataFrame,
     opt_thr: float,
 ) -> None:
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        return
+
     os.makedirs(figures_dir, exist_ok=True)
     plt.rcParams.update({"font.size": 10, "axes.edgecolor": "#D0D7DE"})
 

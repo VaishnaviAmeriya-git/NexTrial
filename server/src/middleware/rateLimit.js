@@ -15,7 +15,7 @@ const globalLimiter = rateLimit({
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 20, // max 20 login attempts per 15 min
+  max: process.env.NODE_ENV === 'test' ? 200 : Number(process.env.AUTH_RATE_LIMIT_MAX || 60), // exhibition NAT safe; per-account lockout enforces 5-attempt security
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -26,4 +26,17 @@ const authLimiter = rateLimit({
   },
 });
 
-module.exports = { globalLimiter, authLimiter };
+const registerLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: process.env.NODE_ENV === 'test' ? 100 : 10, // max 10 registrations per 15 min per IP
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: {
+      code: 'TOO_MANY_REGISTRATIONS',
+      message: 'Too many registration requests from this IP. Please try again later.',
+    },
+  },
+});
+
+module.exports = { globalLimiter, authLimiter, registerLimiter };

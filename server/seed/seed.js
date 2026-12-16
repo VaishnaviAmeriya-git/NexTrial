@@ -127,8 +127,13 @@ async function seed(options = {}) {
     },
   });
 
-  // --- 2. Users (5 deck roles + 3 legacy roles, created before trials so trials carry createdBy) ---
-  const pAdmin = await bcrypt.hash(process.env.SEED_ADMIN_PASSWORD || 'Admin@NexTrial2026!', 12);
+  // --- 2. Users (5 deck roles + 3 legacy roles, all explicitly approved) ---
+  const now = new Date();
+  const adminEmail = (process.env.ADMIN_EMAIL || 'admin@nextrial.org').toLowerCase();
+  const adminName = process.env.ADMIN_NAME || 'Dr. Rajesh Sharma';
+  const adminPlain = process.env.ADMIN_PASSWORD || process.env.SEED_ADMIN_PASSWORD || 'Admin@NexTrial2026!';
+
+  const pAdmin = await bcrypt.hash(adminPlain, 12);
   const pPi = await bcrypt.hash(process.env.SEED_PI_PASSWORD || 'PrincipalInv@NexTrial2026!', 12);
   const pCoord = await bcrypt.hash(process.env.SEED_COORDINATOR_PASSWORD || 'Coordinator@NexTrial2026!', 12);
   const pInvest = await bcrypt.hash(process.env.SEED_INVESTIGATOR_PASSWORD || 'Investigator@NexTrial2026!', 12);
@@ -138,14 +143,14 @@ async function seed(options = {}) {
   const pDsmb = await bcrypt.hash(process.env.SEED_DSMB_PASSWORD || 'DSMBReviewer@NexTrial2026!', 12);
 
   const users = await User.create([
-    { name: 'Dr. Rajesh Sharma', email: 'admin@nextrial.org', passwordHash: pAdmin, role: 'admin', isActive: true, mustChangePassword: false },
-    { name: 'Prof. Dr. Meera Kulkarni (PI)', email: 'pi@nextrial.org', passwordHash: pPi, role: 'pi', isActive: true, mustChangePassword: false },
-    { name: 'Pooja Verma (Coordinator)', email: 'coordinator@nextrial.org', passwordHash: pCoord, role: 'coordinator', isActive: true, mustChangePassword: false },
-    { name: 'Dr. Arvind Joshi (Investigator)', email: 'investigator@nextrial.org', passwordHash: pInvest, role: 'investigator', isActive: true, mustChangePassword: false },
-    { name: 'RohanPatel (Recruiter)', email: 'recruiter@nextrial.org', passwordHash: pRecruit, role: 'recruiter', isActive: true, mustChangePassword: false },
-    { name: 'Dr. Sunita Deshmukh (IEC)', email: 'iec@nextrial.org', passwordHash: pIec, role: 'iec_member', isActive: true, mustChangePassword: false },
-    { name: 'Dr. Vikram Malhotra (PV)', email: 'pvofficer@nextrial.org', passwordHash: pPv, role: 'pv_officer', isActive: true, mustChangePassword: false },
-    { name: 'Dr. Ananya Ray (DSMB)', email: 'dsmb@nextrial.org', passwordHash: pDsmb, role: 'dsmb', isActive: true, mustChangePassword: false },
+    { name: adminName, email: adminEmail, passwordHash: pAdmin, role: 'admin', status: 'approved', isActive: true, approvedAt: now, mustChangePassword: false },
+    { name: 'Prof. Dr. Meera Kulkarni (PI)', email: 'pi@nextrial.org', passwordHash: pPi, role: 'pi', status: 'approved', isActive: true, approvedAt: now, mustChangePassword: false },
+    { name: 'Pooja Verma (Coordinator)', email: 'coordinator@nextrial.org', passwordHash: pCoord, role: 'coordinator', status: 'approved', isActive: true, approvedAt: now, mustChangePassword: false },
+    { name: 'Dr. Arvind Joshi (Investigator)', email: 'investigator@nextrial.org', passwordHash: pInvest, role: 'investigator', status: 'approved', isActive: true, approvedAt: now, mustChangePassword: false },
+    { name: 'RohanPatel (Recruiter)', email: 'recruiter@nextrial.org', passwordHash: pRecruit, role: 'recruiter', status: 'approved', isActive: true, approvedAt: now, mustChangePassword: false },
+    { name: 'Dr. Sunita Deshmukh (IEC)', email: 'iec@nextrial.org', passwordHash: pIec, role: 'iec_member', status: 'approved', isActive: true, approvedAt: now, mustChangePassword: false },
+    { name: 'Dr. Vikram Malhotra (PV)', email: 'pvofficer@nextrial.org', passwordHash: pPv, role: 'pv_officer', status: 'approved', isActive: true, approvedAt: now, mustChangePassword: false },
+    { name: 'Dr. Ananya Ray (DSMB)', email: 'dsmb@nextrial.org', passwordHash: pDsmb, role: 'dsmb', status: 'approved', isActive: true, approvedAt: now, mustChangePassword: false },
   ]);
 
   const adminUser = users[0];

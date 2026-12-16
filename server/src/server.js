@@ -54,7 +54,10 @@ const configuredOrigins = (process.env.CORS_ORIGINS || process.env.CLIENT_URL ||
   .map((o) => o.trim())
   .filter(Boolean);
 
-const defaultOrigins = ['http://localhost:3000', 'http://127.0.0.1:3000'];
+const defaultOrigins =
+  process.env.NODE_ENV !== 'production' || configuredOrigins.length === 0
+    ? ['http://localhost:3000', 'http://127.0.0.1:3000']
+    : [];
 const allowedOrigins = new Set([...defaultOrigins, ...configuredOrigins]);
 const lanModeEnabled = process.env.LAN_MODE === 'true';
 const lanOriginPattern = /^http:\/\/(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}|localhost|127\.0\.0\.1)(:\d+)?$/i;

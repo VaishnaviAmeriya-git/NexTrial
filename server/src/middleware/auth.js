@@ -29,11 +29,12 @@ const authenticate = async (req, res, next) => {
     }
 
     const user = await User.findById(decoded.id).select('-passwordHash');
-    if (!user || !user.isActive) {
+    const effectiveStatus = User.getEffectiveStatus(user);
+    if (!user || !user.isActive || effectiveStatus !== 'approved') {
       return res.status(401).json({
         error: {
           code: 'UNAUTHORIZED',
-          message: 'User account not found or deactivated',
+          message: 'User account not found, not approved, or deactivated',
         },
       });
     }
