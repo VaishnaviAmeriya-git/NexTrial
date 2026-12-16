@@ -15,7 +15,7 @@ const globalLimiter = rateLimit({
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: process.env.NODE_ENV === 'test' ? 200 : 20, // max 20 login attempts per 15 min in production
+  max: process.env.NODE_ENV === 'test' ? 200 : Number(process.env.AUTH_RATE_LIMIT_MAX || 60), // exhibition NAT safe; per-account lockout enforces 5-attempt security
   standardHeaders: true,
   legacyHeaders: false,
   message: {
