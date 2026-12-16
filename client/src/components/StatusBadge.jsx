@@ -56,6 +56,15 @@ export default function StatusBadge({ status, type = 'general', size = 'sm' }) {
   } else if (lower === 'screened') {
     colorClasses = 'bg-slate-100 text-slate-700 border-slate-300';
     icon = <FileText className="w-3 h-3 flex-shrink-0" />;
+  } else if (lower === 'approved') {
+    colorClasses = 'bg-emerald-50 text-status-success border-emerald-300 font-semibold';
+    icon = <CheckCircle className="w-3 h-3 flex-shrink-0 text-status-success" />;
+  } else if (lower === 'pending') {
+    colorClasses = 'bg-amber-50 text-status-warning border-amber-300 font-semibold';
+    icon = <Clock className="w-3 h-3 flex-shrink-0 text-status-warning" />;
+  } else if (lower === 'rejected' || lower === 'suspended') {
+    colorClasses = 'bg-red-50 text-status-danger border-red-300 font-semibold';
+    icon = <XCircle className="w-3 h-3 flex-shrink-0 text-status-danger" />;
   }
 
   // 3. Regulatory / SAE Statuses
